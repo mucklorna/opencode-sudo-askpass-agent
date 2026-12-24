@@ -30,6 +30,11 @@ bun run typecheck
 - Every behavior change comes with a test; the differential suite is the source of truth for
   shim ↔ `classifySudoArgs` parity.
 - Conventional Commits; commits are signed off (`git commit -s`).
+- `main` and `develop` are protected: open a pull request (the `develop` integration branch is
+  the default target for feature work) and use **Squash and merge**. Direct pushes are rejected;
+  commits must be GPG-signed (`git config commit.gpgsign true`), and the required checks
+  (`test (ubuntu-latest)`, `test (windows-latest)`, `workflows`) must pass.
+- Release tags are protected against deletion and force-pushes.
 
 ## Releases
 
