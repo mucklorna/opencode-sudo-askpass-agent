@@ -1,5 +1,20 @@
 # @mucklorna/opencode-sudo-askpass-agent
 
+[![CI](https://github.com/mucklorna/opencode-sudo-askpass-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/mucklorna/opencode-sudo-askpass-agent/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![OpenCode plugin](https://img.shields.io/badge/opencode-plugin-blue)](https://opencode.ai/docs/plugins/)
+[![npm version](https://img.shields.io/npm/v/@mucklorna/opencode-sudo-askpass-agent)](https://www.npmjs.com/package/@mucklorna/opencode-sudo-askpass-agent)
+[![npm downloads](https://img.shields.io/npm/dw/@mucklorna/opencode-sudo-askpass-agent)](https://www.npmjs.com/package/@mucklorna/opencode-sudo-askpass-agent)
+[![Tests](https://img.shields.io/badge/tests-69%20passing-brightgreen)](test)
+[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](bunfig.toml)
+[![OpenCode 2.6+](https://img.shields.io/badge/OpenCode-2.6%2B-blue)](https://opencode.ai/docs/)
+[![Runtime: Bun >=1.4](https://img.shields.io/badge/runtime-Bun%20%3E%3D1.4-black?logo=bun&logoColor=white)](https://bun.sh)
+[![TypeScript: strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](package.json)
+[![Platform: Linux](https://img.shields.io/badge/platform-Linux-fcc624?logo=linux&logoColor=black)](#requirements)
+[![Zero prompt footprint](https://img.shields.io/badge/prompt%20footprint-zero-blueviolet)](#how-it-works)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196?logo=conventionalcommits&logoColor=white)](https://conventionalcommits.org)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
 **Passwordless `sudo` for [OpenCode](https://opencode.ai) agent sessions on Linux — with zero prompt footprint.**
 
 This OpenCode plugin lets the agent run `sudo` without ever asking the user for a password, while
