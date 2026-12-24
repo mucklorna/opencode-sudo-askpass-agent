@@ -1,0 +1,40 @@
+name: Release please
+
+# Maintains a release PR from Conventional Commits: the PR keeps package.json
+# and CHANGELOG.md in sync, and the version follows semver from the commit
+# types (feat -> minor, fix/docs/chore -> patch). When the PR merges, the
+# action creates the release tag and dispatches publish.yml on that tag ref,
+# so npm publish, cosign signing, and the release artifacts run with a
+# tag-pinned identity. Nothing is manual: merge the release PR and the
+# pipeline does the rest.
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Hand off to the publish pipeline
+        if: steps.release.outputs.releases_created == 'true'
+        run: gh workflow run publish.yml --ref "$TAG_NAME" --repo "$GITHUB_REPOSITORY"
+        env:
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          GH_TOKEN: ${{ github.token }}
