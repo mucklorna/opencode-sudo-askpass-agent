@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   normalization for leading zeros and oversized counters.
 - Differential shim-parity suite (explicit adversarial vectors + deterministic fuzz) and
   behavioral tests (exit codes, breaker on headroom drop, shim → helper integration).
-- CI on Ubuntu and Windows, release-please automation, OIDC npm publish with cosign signing
-  and provenance attestation, Dependabot auto-merge for routine dev updates.
+- CI on Ubuntu and Windows, release-please automation, OIDC npm trusted publishing with cosign
+  signing and GitHub build-provenance attestation, Dependabot auto-merge for routine dev updates.
 
 [0.1.0]: https://github.com/mucklorna/opencode-sudo-askpass-agent/releases/tag/v0.1.0
