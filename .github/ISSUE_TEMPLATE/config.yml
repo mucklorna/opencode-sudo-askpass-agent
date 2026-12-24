@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: OpenCode documentation
+    url: https://opencode.ai/docs/
+    about: How OpenCode plugins, permissions, and MCP servers work.
+  - name: Security advisories
+    url: https://github.com/mucklorna/opencode-sudo-askpass-agent/security/advisories/new
+    about: Report vulnerability privately; do not open a public issue.
