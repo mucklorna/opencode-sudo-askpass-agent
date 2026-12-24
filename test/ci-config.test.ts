@@ -46,6 +46,12 @@ describe("gitflow workflow wiring", () => {
     );
   });
 
+  test("publish uses a relative tarball path and disables bun caching", () => {
+    const publish = readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8");
+    expect(publish).toContain("TARBALL=$(ls ./dist/*.tgz)");
+    expect(publish).toContain("no-cache: true");
+  });
+
   test("auto-merge runs only for Dependabot pull requests in this repository", () => {
     expect(autoMerge).toContain("github.event.pull_request.user.login == 'dependabot[bot]'");
     expect(autoMerge).toContain("github.repository == 'mucklorna/opencode-sudo-askpass-agent'");
