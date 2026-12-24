@@ -1,0 +1,48 @@
+{
+  "name": "@mucklorna/opencode-sudo-askpass-agent",
+  "version": "0.1.0",
+  "description": "Passwordless sudo PATH shim for OpenCode agent sessions on Linux — zero prompt footprint",
+  "license": "MIT",
+  "author": "mucklorna",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mucklorna/opencode-sudo-askpass-agent.git"
+  },
+  "homepage": "https://github.com/mucklorna/opencode-sudo-askpass-agent#readme",
+  "bugs": {
+    "url": "https://github.com/mucklorna/opencode-sudo-askpass-agent/issues"
+  },
+  "type": "module",
+  "keywords": ["opencode", "opencode-plugin", "sudo", "askpass", "linux", "ai-agents", "typescript", "environment", "security"],
+  "packageManager": "bun@1.4.5",
+  "engines": {
+    "bun": ">=1.4"
+  },
+  "files": ["src", "README.md", "CHANGELOG.md", "LICENSE"],
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./tui": "./src/tui.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.6.7"
+  },
+  "devDependencies": {
+    "@opencode/ui": "^2.6.7",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "overrides": {
+    "tar": "^8.0.0",
+    "minimatch": "^11.0.1",
+    "glob": "^11.0.1"
+  },
+  "scripts": {
+    "test": "bun test",
+    "test:coverage": "bun test --coverage",
+    "typecheck": "tsc --noEmit"
+  }
+}
