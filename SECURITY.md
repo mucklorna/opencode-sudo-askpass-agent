@@ -40,3 +40,32 @@ Out of scope (documented limitations, see the README's security model):
 - a project `.opencode/.env` defining `OPENCODE_SUDO_ASKPASS_PASSWORD` (a warning is shown);
 - issues in `@mucklorna/opencode-env-loader`, `sudo-askpass-agent`, or `sudo` itself — report
   them to the respective project.
+
+## Verifying release artifacts
+
+Each GitHub release ships the npm tarball, a sigstore bundle (`*.tgz.bundle`) and
+`SHASUMS256.txt`. GitHub Actions also records build provenance for the tarball
+(`actions/attest`), which `gh attestation verify` checks:
+
+```sh
+REPO=mucklorna/opencode-sudo-askpass-agent
+VERSION=$(npm view @mucklorna/opencode-sudo-askpass-agent version)
+PKG=mucklorna-opencode-sudo-askpass-agent-$VERSION.tgz
+TAG="v${VERSION//./[.]}"   # regex-safe dots for the identity check
+
+gh release download "v$VERSION" --repo "$REPO" \
+  --pattern "$PKG" --pattern "$PKG.bundle" --pattern SHASUMS256.txt
+sha256sum -c SHASUMS256.txt
+cosign verify-blob \
+  --bundle "$PKG.bundle" \
+  --certificate-identity-regexp \
+    "^https://github[.]com/mucklorna/opencode-sudo-askpass-agent/[.]github/workflows/publish[.]yml@refs/tags/${TAG}\$" \
+  --certificate-oidc-issuer-regexp '^https://token[.]actions[.]githubusercontent[.]com$' \
+  "$PKG"
+gh attestation verify "$PKG" --repo "$REPO"
+```
+
+All checks must pass: the identity pins the exact release tag, so only this repository's publish
+workflow running for that tag can have produced the signature. Releases published through npm
+trusted publishing (OIDC) additionally carry npm provenance; `0.1.0` was published manually
+before trusted publishing was configured, so it has no npm provenance attestation.

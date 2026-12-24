@@ -5,8 +5,8 @@
 [![OpenCode plugin](https://img.shields.io/badge/opencode-plugin-blue)](https://opencode.ai/docs/plugins/)
 [![npm version](https://img.shields.io/npm/v/@mucklorna/opencode-sudo-askpass-agent)](https://www.npmjs.com/package/@mucklorna/opencode-sudo-askpass-agent)
 [![npm downloads](https://img.shields.io/npm/dw/@mucklorna/opencode-sudo-askpass-agent)](https://www.npmjs.com/package/@mucklorna/opencode-sudo-askpass-agent)
-[![Tests](https://img.shields.io/badge/tests-69%20passing-brightgreen)](test)
-[![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen)](bunfig.toml)
+[![Tests](https://img.shields.io/badge/tests-79%20passing-brightgreen)](test)
+[![Coverage](https://img.shields.io/badge/coverage-100%25%20(Linux)-brightgreen)](bunfig.toml)
 [![OpenCode 2.6+](https://img.shields.io/badge/OpenCode-2.6%2B-blue)](https://opencode.ai/docs/)
 [![Runtime: Bun >=1.4](https://img.shields.io/badge/runtime-Bun%20%3E%3D1.4-black?logo=bun&logoColor=white)](https://bun.sh)
 [![TypeScript: strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](package.json)
@@ -53,7 +53,8 @@ Giving an AI agent root access is risky if you do it naively. This plugin makes 
 - **Automatic stop.** If the faillock headroom drops after a `sudo` call, a per-session circuit
   breaker trips and blocks further authentication attempts until you reset it.
 - **Clean cleanup.** Each plugin instance gets its own private runtime directory (`0700`), removed
-  on unload together with its `PATH` entry.
+  on unload. The `PATH` prefix is injected per shell command into the env snapshot, so there is
+  nothing to restore afterwards.
 
 ## At a glance
 
@@ -64,7 +65,8 @@ Giving an AI agent root access is risky if you do it naively. This plugin makes 
 - **RPC** — the `sudo-askpass-agent` contract exposes `status` and `reset` methods plus an
   `updated` event; the secret value never leaves the server part.
 - **No `process.env` mutation** — the shim path is injected into each shell's env snapshot, never
-  written to the server process.
+  written to the server process (its env is only read as a status fallback before the first
+  shell snapshot arrives).
 - **Never stores the password** — the generated scripts read the variable at call time; it is
   never rendered into a file, an argument, a log or the status report.
 
@@ -184,21 +186,24 @@ shell tool: `sudo ...`
   7. headroom after       if after < before → create <runtime>/breaker
 ```
 
-Everything the shim calls is baked in as an absolute path at render time; the shim never
-searches `PATH` for `sudo` and never runs `eval`. The secret itself is never rendered into a
-script or written to disk — the scripts read it from the environment at call time.
+The shim, guard, askpass helper, fallback helper and pass file are baked in as absolute paths at
+render time; the shim never searches `PATH` for `sudo` and never runs `eval`. (`date`, `mkdir`
+and `rm` — standard utilities used for the one-shot marker — are resolved through `PATH`, like
+any shell script.) The secret itself is never rendered into a script or written to disk — the
+scripts read it from the environment at call time.
 
 ### Runtime and lifecycle
 
 - **Env delivery via the shell hook.** OpenCode shell children receive a prepared env snapshot;
   `process.env` mutations from a plugin never reach them. The shim's runtime dir is prepended to
   `event.env.PATH` (case-insensitively) per shell call, and the secret is read from the same
-  snapshot — `process.env` of the server is never touched.
+  snapshot — `process.env` of the server is never modified.
 - **Lazy install.** The runtime is created on the first shell command and survives across
   sessions; stale runtimes of crashed sessions are swept on load and on every session start
   (only directories whose owning process is dead are removed).
-- **Session breaker.** The circuit breaker resets on every `session.created` — one session,
-  one breaker.
+- **Session breaker.** The circuit breaker resets when a top-level `session.created` arrives —
+  one user session, one breaker. Child (sub-agent) sessions do not reset it, so an agent cannot
+  re-arm auth attempts by spawning sub-agents.
 - **Names-only diagnostics.** The RPC exposes only `status` and `reset` plus the `updated`
   event; the secret value never leaves the server part by any path.
 
@@ -215,7 +220,9 @@ sudo. Long options may be abbreviated to an unambiguous prefix (`--preserve-en`,
 | `-n`, `--non-interactive`, `-h`, `--help`, `-V`, `--version` (and abbreviations) | **Passed through** to real sudo without guard or askpass |
 | Everything else (`-v`, `-k`, `-l`, `-i`, `-s`, commands) | **Auth path**: breaker → preflight → guard → askpass |
 
-`-h` without a value means help; `-h host` is a remote host (auth path), not help.
+`-h` without a value means help; `-h host` is a remote host (auth path), not help. In a short
+bundle `h` means help only when it is the last character (`-nh`); `-hhost` and `-hn` treat the
+rest as a host name (auth path), matching classic sudo's optional `-h` argument.
 
 ### Circuit breaker
 
@@ -270,14 +277,14 @@ Pass-through commands (`-n`, `--help`, `--version`) keep working. Reset with
 ```sh
 bun install
 bun test            # unit + differential shim tests (POSIX shell required for the shell suite)
-bun run test:coverage
+bun run test:coverage   # Linux only: Windows skips the Linux wiring tests, so the 99% threshold fails there
 bun run typecheck
 ```
 
 The differential harness executes the real rendered `/bin/sh` shim against stub
 `sudo`/`guard`/`askpass` programs and compares its branch with `classifySudoArgs` on hand-picked
 vectors and a deterministic fuzz set; behavioral tests cover exit codes, the circuit breaker on
-a headroom drop, guard/secret refusals and dash-specific redirect safety. Linux-only wiring
+a headroom drop, guard/secret refusals and missing-runtime redirect safety. Linux-only wiring
 tests skip on non-Linux hosts. Set `OC_TEST_SHELL=/usr/bin/dash` to run the shell suite against
 a specific shell.
 

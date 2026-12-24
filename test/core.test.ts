@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   classifySecretSource,
   classifySudoArgs,
   formatSudoStatus,
   projectEnvHasPasswordKey,
+  removeTreeSafe,
+  resolveRealSudoPath,
   userExecutableOk,
   passFileOk,
   prependPath,
@@ -139,11 +144,49 @@ describe("resolveRealSudo", () => {
   });
 
   test("null when no candidate is valid", () => {
-    for (const bad of [null, { ...good, isFile: false }, { ...good, uid: 1000 }, { ...good, mode: 0o777 }, { ...good, mode: 0o644 }]) {
+    for (const bad of [null, { ...good, isFile: false }, { ...good, uid: 1000 }, { ...good, mode: 0o777 }, { ...good, mode: 0o644 }, { ...good, mode: 0o700 }]) {
       const s = statOf({ "/usr/bin/sudo": bad });
       expect(resolveRealSudo(["/usr/bin/sudo"], s)).toBeNull();
     }
     expect(resolveRealSudo([], statOf({}))).toBeNull();
+  });
+});
+
+describe("resolveRealSudoPath", () => {
+  const statOf = (map: Record<string, FileStat | null>) => (p: string) => map[p] ?? null;
+  const goodSudo: FileStat = { isFile: true, mode: 0o4755, uid: 0, size: 1 };
+
+  test("rejects a canonical path inside the runtime prefix", () => {
+    const stat = statOf({ "/usr/bin/sudo": goodSudo });
+    expect(resolveRealSudoPath(["/usr/bin/sudo"], "/tmp/oc-sudo-", stat, () => "/usr/bin/sudo")).toBe("/usr/bin/sudo");
+    expect(resolveRealSudoPath(["/usr/bin/sudo"], "/tmp/oc-sudo-", stat, () => "/tmp/oc-sudo-abc/sudo")).toBeNull();
+  });
+
+  test("an unresolvable (throwing) candidate is treated as unusable", () => {
+    const stat = statOf({ "/usr/bin/sudo": goodSudo });
+    expect(resolveRealSudoPath(["/usr/bin/sudo"], "/tmp/oc-sudo-", stat, () => { throw new Error("ELOOP"); })).toBeNull();
+  });
+
+  test("no candidate → null without calling realpath", () => {
+    let called = false;
+    expect(resolveRealSudoPath(["/usr/bin/sudo"], "/tmp/oc-sudo-", () => null, () => { called = true; return ""; })).toBeNull();
+    expect(called).toBe(false);
+  });
+});
+
+describe("removeTreeSafe", () => {
+  test("removes an existing tree and ignores missing or invalid paths", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oc-remove-"));
+    writeFileSync(join(dir, "file"), "x");
+    removeTreeSafe(dir);
+    expect(existsSync(dir)).toBe(false);
+    // missing path and a path whose parent is a regular file (ENOTDIR) are swallowed
+    removeTreeSafe(dir);
+    const file = join(tmpdir(), `oc-remove-file-${process.pid}`);
+    writeFileSync(file, "x");
+    removeTreeSafe(join(file, "nested", "deeper"));
+    expect(existsSync(file)).toBe(true);
+    removeTreeSafe(file);
   });
 });
 
@@ -202,7 +245,7 @@ describe("renderShim", () => {
 
   test("reads the OPENCODE_SUDO_ASKPASS_PASSWORD secret only at call time", () => {
     expect(shim.includes("OPENCODE_SUDO_ASKPASS_PASSWORD+set")).toBe(true);
-    expect(shim.includes("SUDO_ASKPASS_PASSWORD")).toBe(true);
+    expect(shim.includes("$OPENCODE_SUDO_ASKPASS_PASSWORD")).toBe(true);
   });
 });
 

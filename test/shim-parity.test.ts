@@ -33,8 +33,6 @@ function findShell(): string {
 
 const toPosix = (p: string): string => p.replaceAll("\\", "/");
 
-const skipWithoutShell = SHELL === "" && "POSIX shell not found";
-
 // Stubs: sudo logs every argument on its own [arg] line; guard answers 3.
 const SUDO_STUB = `#!/bin/sh
 printf 'ARGS %s\\n' "$#" >> "$SHIM_SUDO_LOG"
@@ -57,14 +55,13 @@ interface Fixture {
 
 function makeFixture(over?: {
   sudoStub?: string;
-  guardStub?: string;
 }): Fixture {
   const dir = mkdtempSync(join(tmpdir(), "oc-shim-parity-"));
   const runtime = join(dir, "rt");
   mkdirSync(runtime);
   const files: Array<[string, string]> = [
     ["sudo-stub.sh", over?.sudoStub ?? SUDO_STUB],
-    ["guard-stub.sh", over?.guardStub ?? GUARD_STUB],
+    ["guard-stub.sh", GUARD_STUB],
     ["askpass-stub.sh", ASKPASS_STUB],
     ["fallback-stub.sh", ASKPASS_STUB],
     ["pass", "pass-content"],
@@ -91,7 +88,7 @@ function makeFixture(over?: {
   return { dir, shim, log };
 }
 
-function withFixture<T>(fn: (fx: Fixture) => T, over?: { sudoStub?: string; guardStub?: string }): T {
+function withFixture<T>(fn: (fx: Fixture) => T, over?: { sudoStub?: string }): T {
   const fx = makeFixture(over);
   try {
     return fn(fx);
@@ -152,17 +149,22 @@ const VECTORS: readonly (readonly string[])[] = [
   ["-uS"], ["-S"], [], [""], ["-n", ""], ["--help=x"], ["--version=2"], ["--stdin=x"],
   ["--foo=bar", "cmd"], ["--helpfoo", "cmd"], ["-n", "-"], ["-u", "-S"], ["-C", "4", "-n"],
   ["-A", "-n"], ["-A"], ["-lS"], ["-nsE"], ["-E", "-n"], ["--", "-l"], ["-r0", "-n"], ["-t90", "cmd"],
-  // env assignments before options
+  // env assignments before options (including =x / !=x / /=x which are NOT assignments)
   ["FOO=1", "-E", "cmd"], ["FOO=1", "--preserve-env=X", "cmd"], ["FOO=1", "-S", "cmd"],
   ["FOO=1", "--help"], ["-u", "root", "X=1", "-E"], ["/usr/bin/env", "-E"],
+  ["=x", "-S", "cmd"], ["!=x", "-S", "cmd"], ["/=x", "-S", "cmd"],
+  // ambiguous long prefixes are not options: they are not passthrough
+  ["--h"], ["--p"], ["--pre"], ["--v"], ["--lo"], ["--login", "x", "-n"],
   // long-option abbreviations
   ["--preserve-en", "cmd"], ["--preserve-en=FOO", "cmd"], ["--preserve-e=FOO", "cmd"],
   ["--stdi", "cmd"], ["--non-int", "cmd"], ["--hel"], ["--vers"],
   // long options with a required value
   ["--user", "-n", "id"], ["--prompt", "-n", "id"], ["--prompt", "--help", "cmd"],
   ["--prompt", "--stdin", "cmd"], ["--group", "-V", "id"], ["--user=root", "-S"],
-  // -h as remote host
+  // -h as remote host (and remaining options still scanned, so -E is rejected)
   ["-h", "host", "cmd"], ["-hhost", "cmd"], ["-h", "--", "cmd"], ["-h", "host"],
+  ["-h", "host", "-E", "id"], ["-h", "host", "--preserve-env", "id"], ["-h", "host", "-S", "id"],
+  ["-h", "host", "-n", "id"], ["-h", "FOO=1"], ["-h", ""], ["-hh"], ["-hV"], ["-hS"],
   // paths and dashes as option values
   ["-u", "root", "-n"], ["-u", "-n"], ["-n", "-u"], ["-u", "-u", "x"], ["-p", "--", "cmd"],
   // whitespace and unicode
@@ -170,7 +172,7 @@ const VECTORS: readonly (readonly string[])[] = [
   // misc bundles
   ["-pfoo", "cmd"], ["-up"], ["-puS"], ["-pS"], ["-hS"], ["-xV"], ["-Vx"], ["-Sfoo"], ["-Efoo"],
   ["--help="], ["--non-interactive=x"], ["--preserve-env="], ["--stdin="], ["---stdin"],
-  ["-u", ""], ["-p", ""], ["-u"],
+  ["-u", ""], ["-p", ""], ["-u"], ["-nh"], ["-nVh"],
 ];
 
 describe.skipIf(SHELL === "")("shim parity", () => {

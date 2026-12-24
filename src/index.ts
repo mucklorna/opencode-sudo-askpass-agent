@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -19,9 +20,11 @@ import {
   passFileOk,
   prependPath,
   projectEnvHasPasswordKey,
+  removeTreeSafe,
   renderHelper,
   renderShim,
-  resolveRealSudo,
+  resolveRealSudoPath,
+  RUNTIME_PREFIX,
   userExecutableOk,
   type FileStat,
   type SudoStatusReport,
@@ -32,7 +35,6 @@ import { SudoAskpassAgent } from "./rpc.ts";
 // the `sudo-status` RPC. Non-Linux is a complete no-op. State lives in the setup closure.
 
 const REAL_SUDO_CANDIDATES = ["/usr/bin/sudo", "/bin/sudo", "/usr/local/bin/sudo"] as const;
-const RUNTIME_PREFIX = "oc-sudo-";
 const RUNTIME_DIR_MODE = 0o700;
 const SCRIPT_FILE_MODE = 0o700;
 const PROJECT_ENV_WARNING =
@@ -86,13 +88,8 @@ function projectEnvDefinesPassword(cwd: string): boolean {
 }
 
 /** Resolve the real sudo; its canonical path must not be inside the package runtime dirs. */
-function resolveRealSudoPath(tmpRoot: string, candidates: readonly string[]): string | null {
-  const candidate = resolveRealSudo(candidates, readFileStat);
-  if (candidate === null) return null;
-  const resolved = realpathSync(candidate);
-  const prefix = join(tmpRoot, RUNTIME_PREFIX);
-  if (resolved === prefix.slice(0, -1) || resolved.startsWith(prefix)) return null;
-  return candidate;
+function resolveRealSudoFor(tmpRoot: string, candidates: readonly string[]): string | null {
+  return resolveRealSudoPath(candidates, join(tmpRoot, RUNTIME_PREFIX), readFileStat, realpathSync);
 }
 
 /** The runtime and scripts are owned by the current user and closed to group/other. */
@@ -103,18 +100,27 @@ function assertOwnedAndPrivate(paths: readonly string[], uid: number): void {
   }
 }
 
-/** Guard `--headroom`: a number or "unknown" (guard missing/failed/fail-open). */
+/** Guard `--headroom`: a normalized number or "unknown" (guard missing/failed/fail-open). */
 function readGuardHeadroom(guard: string): string {
   const r = spawnSync(guard, ["--headroom"], { encoding: "utf8", timeout: 2000 });
   const out = (r.stdout ?? "").trim();
-  return r.status === 0 && /^[0-9]+$/.test(out) ? out : "unknown";
+  if (r.status !== 0 || !/^[0-9]+$/.test(out)) return "unknown";
+  return normalizeHeadroom(out);
+}
+
+/** Mirrors the shim's headroom(): strip leading zeros, treat oversized counters as unknown. */
+function normalizeHeadroom(value: string): string {
+  const stripped = value.replace(/^0+(?=\d)/, "");
+  return stripped.length > 9 ? "unknown" : stripped;
 }
 
 /** Marker file naming the installing process: runtimes of dead processes are stale. */
 const OWNER_MARKER = "owner";
 
 function writeOwnerMarker(runtimeDir: string): void {
-  writeFileSync(join(runtimeDir, OWNER_MARKER), String(process.pid), { mode: 0o600 });
+  const marker = join(runtimeDir, OWNER_MARKER);
+  writeFileSync(marker, String(process.pid), { mode: 0o600 });
+  chmodSync(marker, 0o600); // umask may have restricted the mode further
 }
 
 function processAlive(pid: number): boolean {
@@ -134,20 +140,23 @@ function processAlive(pid: number): boolean {
 function sweepStaleRuntimes(tmpRoot: string, ownRuntimeDir: string | null): void {
   try {
     if (!statSync(tmpRoot).isDirectory()) return;
-  } catch {
-    return;
-  }
-  for (const entry of readdirSync(tmpRoot)) {
-    if (!entry.startsWith(RUNTIME_PREFIX)) continue;
-    const dir = join(tmpRoot, entry);
-    if (dir === ownRuntimeDir) continue;
-    try {
-      const pid = Number.parseInt(readFileSync(join(dir, OWNER_MARKER), "utf8").trim(), 10);
-      if (!Number.isInteger(pid) || pid <= 0 || processAlive(pid)) continue;
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      // unreadable marker (foreign or racing install) — leave the directory alone
+    for (const entry of readdirSync(tmpRoot)) {
+      if (!entry.startsWith(RUNTIME_PREFIX)) continue;
+      const dir = join(tmpRoot, entry);
+      if (dir === ownRuntimeDir) continue;
+      try {
+        if (!lstatSync(dir).isDirectory()) continue;
+        const raw = readFileSync(join(dir, OWNER_MARKER), "utf8").trim();
+        if (!/^[1-9][0-9]*$/.test(raw)) continue;
+        const pid = Number.parseInt(raw, 10);
+        if (processAlive(pid)) continue;
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // unreadable marker (foreign or racing install) — leave the directory alone
+      }
     }
+  } catch {
+    // tmpRoot vanished or is unreadable — sweep is best-effort
   }
 }
 
@@ -158,7 +167,8 @@ function pathEnvKey(env: Record<string, string | undefined>): string | undefined
 
 /** Case-insensitive get of a password-like key (the runtime always writes one canonical name). */
 function readEnv(env: Record<string, string | undefined>, key: string): string | undefined {
-  return env[key] ?? env[key.toUpperCase()];
+  const found = Object.keys(env).find((k) => k.toUpperCase() === key);
+  return found === undefined ? undefined : env[found];
 }
 
 /**
@@ -191,12 +201,12 @@ export function defineSudoAskpassAgent(deps: {
 
       const teardownRuntime = (): void => {
         if (state.runtimeDir === null) return;
-        rmSync(state.runtimeDir, { recursive: true, force: true });
+        removeTreeSafe(state.runtimeDir);
         state.runtimeDir = null;
       };
 
       const installRuntime = (): boolean => {
-        const sudoPath = resolveRealSudoPath(tmpRoot, deps.sudoCandidates ?? REAL_SUDO_CANDIDATES);
+        const sudoPath = resolveRealSudoFor(tmpRoot, deps.sudoCandidates ?? REAL_SUDO_CANDIDATES);
         if (sudoPath === null) {
           state.shimInactiveReason = "real sudo not found";
           return false;
@@ -230,6 +240,7 @@ export function defineSudoAskpassAgent(deps: {
           chmodSync(askpassHelperPath, SCRIPT_FILE_MODE);
           assertOwnedAndPrivate([newRuntime, shimPath, askpassHelperPath, join(newRuntime, OWNER_MARKER)], currentUid());
           state.runtimeDir = newRuntime;
+          state.shimInactiveReason = "";
           return true;
         } catch (err) {
           if (newRuntime !== null) rmSync(newRuntime, { recursive: true, force: true });
@@ -252,7 +263,7 @@ export function defineSudoAskpassAgent(deps: {
         const guardOk = userExecutableOk(readFileStat(paths.guard), uid);
         const passOk = passFileOk(readFileStat(paths.passFile), uid);
         return {
-          shimActive: state.runtimeDir !== null,
+          shimActive: state.runtimeDir !== null && existsSync(state.runtimeDir),
           reason: state.shimInactiveReason,
           breakerOpen: state.runtimeDir !== null && existsSync(join(state.runtimeDir, "breaker")),
           secretSource: state.secretSource ?? classifySecretSource(readEnv(process.env, PASSWORD_KEY)),
@@ -267,7 +278,8 @@ export function defineSudoAskpassAgent(deps: {
       const runtimeForShell = (): string | null => {
         // Self-healing: an externally removed runtime (tmp cleaner, sweep) re-installs lazily.
         if (state.runtimeDir !== null && !existsSync(state.runtimeDir)) state.runtimeDir = null;
-        if (state.shimInactiveReason !== "" && state.runtimeDir === null) return null;
+        // A failed install is retried on the next shell call; only "sudo not found" is sticky.
+        if (state.runtimeDir === null && state.shimInactiveReason === "real sudo not found") return null;
         if (state.runtimeDir === null && !installRuntime()) return null;
         return state.runtimeDir;
       };
@@ -285,18 +297,19 @@ export function defineSudoAskpassAgent(deps: {
         if (next !== current) event.env = { ...event.env, [pathKey]: next };
       });
 
-      // New session: reset the breaker (one session = one breaker) and refresh warnings.
-      // Sub-agent sessions are created as children too; their reset is harmless (the breaker
-      // opens only on a real failed attempt and re-arms on the next drop).
-      // Sweep stale runtimes once on load as well as on every session start.
+      // New top-level session: reset the breaker (one user session = one breaker) and sweep stale
+      // runtimes. Child sessions (sub-agents) do not reset an open breaker — an agent must not be
+      // able to re-arm auth attempts by spawning sub-agents.
       sweepStaleRuntimes(tmpRoot, state.runtimeDir);
       const controller = new AbortController();
       void (async () => {
         try {
-          for await (const _event of ctx.event.subscribe({
+          for await (const event of ctx.event.subscribe({
             types: ["session.created"],
             signal: controller.signal,
           })) {
+            const parentID = (event as { data?: { parentID?: string } }).data?.parentID;
+            if (parentID !== undefined) continue;
             sweepStaleRuntimes(tmpRoot, state.runtimeDir);
             if (state.runtimeDir !== null) rmSync(join(state.runtimeDir, "breaker"), { force: true });
             state.shimInactiveReason = "";
@@ -318,9 +331,15 @@ export function defineSudoAskpassAgent(deps: {
 
       return async () => {
         controller.abort();
-        await hookRegistration.dispose();
-        await registration.dispose();
-        teardownRuntime();
+        try {
+          await hookRegistration.dispose();
+        } finally {
+          try {
+            await registration.dispose();
+          } finally {
+            teardownRuntime();
+          }
+        }
       };
     },
   };

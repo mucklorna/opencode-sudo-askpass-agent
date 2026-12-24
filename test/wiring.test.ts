@@ -25,8 +25,6 @@ function fakeContext(opts: {
   directory: string;
   tmpRoot?: string;
   sudoCandidates?: readonly string[];
-  /** Events delivered before the stream holds; more can be pushed via `pushEvent`. */
-  eventStream?: Array<{ type: string; sessionID?: string }>;
   /** When set, `event.subscribe` throws this error (covers the loop's catch). */
   eventError?: Error;
 }) {
@@ -34,10 +32,9 @@ function fakeContext(opts: {
   let rpcHandlers: { status: () => Promise<unknown>; reset: () => Promise<unknown> } | null = null;
   let disposed = false;
   const emitted: Array<{ name: string; data: unknown }> = [];
-  let pushEventImpl: (event: { type: string; sessionID?: string }) => void = () => {};
+  let pushEventImpl: (event: { type: string; sessionID?: string; data?: { parentID?: string } }) => void = () => {};
 
   const controller = new AbortController();
-  const initial = opts.eventStream ?? [];
 
   const definition = defineSudoAskpassAgent({
     platform: opts.platform,
@@ -56,7 +53,7 @@ function fakeContext(opts: {
     event: {
       subscribe: async function* (_o: { types?: string[]; signal?: AbortSignal }) {
         if (opts.eventError) throw opts.eventError;
-        const queue: Array<{ type: string; sessionID?: string }> = [...initial];
+        const queue: Array<{ type: string; sessionID?: string; data?: { parentID?: string } }> = [];
         let notify: (() => void) | null = null;
         pushEventImpl = (event) => {
           queue.push(event);
@@ -106,7 +103,7 @@ function fakeContext(opts: {
       return emitted;
     },
     /** Delivers a real event into the plugin's subscription stream. */
-    pushEvent: (event: { type: string; sessionID?: string }) => pushEventImpl(event),
+    pushEvent: (event: { type: string; sessionID?: string; data?: { parentID?: string } }) => pushEventImpl(event),
     cleanup: () => {
       controller.abort();
       if (setupCleanup !== null) setupCleanup();
@@ -292,6 +289,91 @@ describe("sudo-askpass-agent wiring", () => {
         await new Promise((r) => setTimeout(r, 50));
         expect((await fake.rpc.status() as SudoStatusReport).breakerOpen).toBe(false);
         expect(existsSync(join(runtimeDir, "breaker"))).toBe(false);
+      });
+    },
+  );
+
+  test.skipIf(!onLinux)("a child session does not reset the breaker", async () => {
+      await withFakeHome(async (home, tmpRoot) => {
+        const fake = fakeContext({ platform: "linux", directory: home, tmpRoot });
+        await fake.setupPromise;
+        const env = runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_PASSWORD: "pw" }));
+        const runtimeDir = env.PATH!.split(":")[0]!;
+        writeFileSync(join(runtimeDir, "breaker"), "");
+
+        fake.pushEvent({ type: "session.created", data: { parentID: "ses_parent" } });
+        await new Promise((r) => setTimeout(r, 50));
+        expect((await fake.rpc.status() as SudoStatusReport).breakerOpen).toBe(true);
+        expect(existsSync(join(runtimeDir, "breaker"))).toBe(true);
+      });
+    },
+  );
+
+  test.skipIf(!onLinux)("a failed install is retried on the next shell call", async () => {
+      await withFakeHome(async (home, tmpRoot) => {
+        // First call fails: tmpRoot is a regular file, so mkdtemp gets ENOTDIR.
+        rmSync(tmpRoot, { recursive: true, force: true });
+        writeFileSync(tmpRoot, "not-a-dir");
+        const fake = fakeContext({ platform: "linux", directory: home, tmpRoot });
+        await fake.setupPromise;
+        const first = runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_PASSWORD: "pw" }));
+        expect(first.PATH).toBe("/usr/bin");
+        expect((await fake.rpc.status() as SudoStatusReport).shimActive).toBe(false);
+
+        // Fix tmpRoot: the very next shell call installs the runtime.
+        rmSync(tmpRoot, { force: true });
+        mkdirSync(tmpRoot);
+        const second = runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_PASSWORD: "pw" }));
+        expect(second.PATH!.startsWith(tmpRoot)).toBe(true);
+        const report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.shimActive).toBe(true);
+        expect(report.reason).toBe("");
+      });
+    },
+  );
+
+  test.skipIf(!onLinux)("a missing runtime dir is reported as inactive", async () => {
+      await withFakeHome(async (home, tmpRoot) => {
+        const fake = fakeContext({ platform: "linux", directory: home, tmpRoot });
+        await fake.setupPromise;
+        const env = runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_PASSWORD: "pw" }));
+        const runtimeDir = env.PATH!.split(":")[0]!;
+        expect((await fake.rpc.status() as SudoStatusReport).shimActive).toBe(true);
+
+        rmSync(runtimeDir, { recursive: true, force: true });
+        const report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.shimActive).toBe(false);
+      });
+    },
+  );
+
+  test.skipIf(!onLinux)("guard headroom output is normalized in the status report", async () => {
+      await withFakeHome(async (home, tmpRoot) => {
+        const guard = join(home, ".local", "bin", "sudo-faillock-guard");
+        writeFileSync(guard, "#!/bin/sh\nif [ \"$1\" = \"--headroom\" ]; then echo 007; fi\nexit 0\n");
+        chmodSync(guard, 0o755);
+        const fake = fakeContext({ platform: "linux", directory: home, tmpRoot });
+        await fake.setupPromise;
+        const report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.headroom).toBe("7");
+
+        writeFileSync(guard, "#!/bin/sh\nif [ \"$1\" = \"--headroom\" ]; then echo 9999999999; fi\nexit 0\n");
+        chmodSync(guard, 0o755);
+        expect((await fake.rpc.status() as SudoStatusReport).headroom).toBe("unknown");
+
+        writeFileSync(guard, "#!/bin/sh\nif [ \"$1\" = \"--headroom\" ]; then echo abc; fi\nexit 0\n");
+        chmodSync(guard, 0o755);
+        expect((await fake.rpc.status() as SudoStatusReport).headroom).toBe("unknown");
+      });
+    },
+  );
+
+  test.skipIf(!onLinux)("secret category is read case-insensitively from the shell env", async () => {
+      await withFakeHome(async (home, tmpRoot) => {
+        const fake = fakeContext({ platform: "linux", directory: home, tmpRoot });
+        await fake.setupPromise;
+        runHook(fake, shellEvent({ PATH: "/usr/bin", opencode_sudo_askpass_password: "pw" }));
+        expect((await fake.rpc.status() as SudoStatusReport).secretSource).toBe("env");
       });
     },
   );
