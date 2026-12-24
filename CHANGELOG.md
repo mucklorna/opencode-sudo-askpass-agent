@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.1.0...v0.1.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* harden sudo option scan and runtime state handling ([#6](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/6)) ([#7](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/7)) ([fda16fc](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/fda16fcaa203863e475d04dd1c6ca972fc4c6e14651d203b370e8362ca3eb303))
+
 ## [0.1.0] - 2026-12-24
 
 ### Added
