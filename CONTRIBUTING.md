@@ -41,5 +41,5 @@ bun run typecheck
 
 Releases are cut by [release-please](https://github.com/googleapis/release-please) from
 Conventional Commit messages; a `v*` tag triggers the publish workflow (npm trusted publishing
-with provenance, cosign-signed artifacts). Do not push version bumps by hand — open a regular
-PR and let release-please assemble the release.
+via OIDC, cosign-signed artifacts and GitHub build-provenance attestation). Do not push version
+bumps by hand — open a regular PR and let release-please assemble the release.

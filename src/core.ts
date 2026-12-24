@@ -1,3 +1,38 @@
+import { rmSync } from "node:fs";
+
+/** Runtime directory prefix in the temp dir (shared by install, sweep and sudo resolution). */
+export const RUNTIME_PREFIX = "oc-sudo-";
+
+/** Removes a tree, ignoring failures: cleanup is idempotent and must never throw. */
+export function removeTreeSafe(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch {
+    // the path may already be gone or unremovable
+  }
+}
+
+/**
+ * Resolves the real sudo and rejects it if its canonical path lies inside the package
+ * runtime dirs (a shim must never exec itself through a planted sudo symlink).
+ * `realpath` may throw (racing removal, ELOOP); such candidates are treated as unusable.
+ */
+export function resolveRealSudoPath(
+  candidates: readonly string[],
+  runtimeDirPrefix: string,
+  stat: (p: string) => FileStat | null,
+  realpath: (p: string) => string,
+): string | null {
+  const candidate = resolveRealSudo(candidates, stat);
+  if (candidate === null) return null;
+  try {
+    if (realpath(candidate).startsWith(runtimeDirPrefix)) return null;
+    return candidate;
+  } catch {
+    return null;
+  }
+}
+
 /** Prepends dir to PATH, dropping any earlier occurrences of dir. */
 export function prependPath(pathEnv: string | undefined, dir: string): string {
   const rest = splitPath(pathEnv).filter((entry) => entry !== dir);
@@ -7,8 +42,8 @@ export function prependPath(pathEnv: string | undefined, dir: string): string {
 const PASSWORD_KEY = "OPENCODE_SUDO_ASKPASS_PASSWORD";
 export { PASSWORD_KEY };
 
-/** Repeated shim message pointing the user at the reset command. */
-export const BREAKER_MESSAGE = "sudo authentication failed; fix password, then /sudo-status --reset";
+/** Repeated shim message pointing the user at the reset command (not exported: internal text). */
+const BREAKER_MESSAGE = "sudo authentication failed; fix password, then /sudo-status --reset";
 
 const PASSWORD_KEY_PATTERN = /^[ \t]*(?:export[ \t]+)?OPENCODE_SUDO_ASKPASS_PASSWORD[ \t]*=/m;
 
@@ -103,6 +138,7 @@ export function classifySudoArgs(
   args: readonly string[],
 ): { kind: "reject" | "passthrough" | "auth"; reason?: string } {
   let passthrough = false;
+  let forceAuth = false;
   for (let i = 0; i < args.length; i++) {
     const token = args[i]!;
     if (token === "--") break;
@@ -117,10 +153,15 @@ export function classifySudoArgs(
       continue;
     }
     if (token === "-h") {
-      // `sudo -h host ...` treats the next non-option token as a remote host: auth path.
+      // `sudo -h host ...` treats the next non-option token as a remote host: auth path,
+      // but remaining options are still scanned (so `-h host -E cmd` is rejected).
       const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("-") && !isEnvAssignment(next)) return { kind: "auth" };
-      passthrough = true;
+      if (next !== undefined && !next.startsWith("-") && !isEnvAssignment(next)) {
+        forceAuth = true;
+        i++;
+      } else {
+        passthrough = true;
+      }
       continue;
     }
     const bundle = token.slice(1);
@@ -128,6 +169,16 @@ export function classifySudoArgs(
     for (let j = 0; j < bundle.length; j++) {
       const ch = bundle[j]!;
       if (SUDO_REJECT_SHORT.has(ch)) return { kind: "reject", reason: `${token} is not supported` };
+      if (ch === "h") {
+        // getopt optional arg: `-hhost` takes the rest as a remote host, only a trailing
+        // `-h` means help (mirrors classic sudo's h:: handling).
+        if (j < bundle.length - 1) {
+          forceAuth = true;
+          purePassthrough = false;
+          break;
+        }
+        continue;
+      }
       if (SUDO_PASSTHROUGH_SHORT.has(ch)) continue;
       purePassthrough = false;
       if (SUDO_VALUE_SHORT.has(ch)) {
@@ -137,7 +188,7 @@ export function classifySudoArgs(
     }
     if (purePassthrough) passthrough = true;
   }
-  return passthrough ? { kind: "passthrough" } : { kind: "auth" };
+  return passthrough && !forceAuth ? { kind: "passthrough" } : { kind: "auth" };
 }
 
 /** Secret source: non-empty OPENCODE_SUDO_ASKPASS_PASSWORD → env, empty → empty (error, no fallback), unset → fallback. */
@@ -195,7 +246,8 @@ export function resolveRealSudo(
       s.isFile &&
       s.uid === 0 &&
       (s.mode & 0o022) === 0 &&
-      (s.mode & 0o111) !== 0
+      // other-exec: the shim runs as the invoking user, not root
+      (s.mode & 0o001) !== 0
     ) {
       return candidate;
     }
@@ -266,6 +318,7 @@ PASS=${shQuote(p.passFilePath)}
 # A function keeps the outer "$@" intact for the real sudo invocation.
 parse_options() {
   passthrough=0
+  force=0
   skip=0
   while [ "$#" -gt 0 ]; do
     arg=$1
@@ -289,10 +342,10 @@ parse_options() {
           case "$1" in
             -*) ;;
             [!/=-]*=*) ;;   # env assignment: sudo keeps help mode
-            *) passthrough=0; break ;;  # remote host: auth path
+            *) force=1; skip=1 ;;  # remote host: auth path, consume the host
           esac
         fi
-        passthrough=1 ;;
+        if [ "$force" -eq 0 ]; then passthrough=1; fi ;;
       -?*)
         rest=\${arg#-}
         pure=1
@@ -303,6 +356,8 @@ parse_options() {
             ${shortCaseClass(SUDO_REJECT_SHORT)})
               printf '%s\\n' "oc-sudo: $arg is not supported" >&2
               exit 1 ;;
+            h)
+              if [ -n "$rest" ]; then force=1; pure=0; rest=""; fi ;;
             ${shortCaseClass(SUDO_PASSTHROUGH_SHORT)}) ;;
             ${shortCaseClass(SUDO_VALUE_SHORT)})
               pure=0
@@ -319,13 +374,13 @@ parse_options() {
 parse_options "$@"
 
 # Passthrough: no attempt is spent, no breaker needed.
-if [ "$passthrough" -eq 1 ]; then
+if [ "$passthrough" -eq 1 ] && [ "$force" -eq 0 ]; then
   exec "$SUDO" "$@"
 fi
 
 # Circuit breaker: a failed attempt already happened in this session.
 if [ -e "$RUNTIME/breaker" ]; then
-  echo "${BREAKER_MESSAGE}" >&2
+  echo ${shQuote(BREAKER_MESSAGE)} >&2
   exit 1
 fi
 
@@ -333,7 +388,7 @@ fi
 # ([ -x ] fallback helper and [ -s ] pass file; permissions are checked by the helper and node-side).
 if [ -n "\${OPENCODE_SUDO_ASKPASS_PASSWORD+set}" ]; then
   if [ -z "$OPENCODE_SUDO_ASKPASS_PASSWORD" ]; then
-    echo "${EMPTY_PASSWORD_MESSAGE}" >&2
+    echo ${shQuote(EMPTY_PASSWORD_MESSAGE)} >&2
     exit 1
   fi
 elif [ ! -x "$FALLBACK" ] || [ ! -s "$PASS" ]; then
@@ -348,7 +403,8 @@ if [ ! -x "$HELPER" ]; then
   exit 1
 fi
 
-# Guard: fail-closed; guard permissions are checked node-side (§6.3 rev.), the guard prints why.
+# Guard: fail-closed; only executability is checked here (owner/mode are reported by
+# the status RPC), the guard itself prints why it refuses.
 if [ ! -x "$GUARD" ]; then
   echo "oc-sudo: sudo-faillock-guard is missing or not executable; install sudo-askpass-agent" >&2
   exit 1
@@ -376,7 +432,7 @@ rm -rf "$RUNTIME/$ONCE" 2>/dev/null || :
 after=$(headroom "$("$GUARD" --headroom)")
 if [ "$before" != unknown ] && [ "$after" != unknown ] && [ "$after" -lt "$before" ]; then
   printf '' > "$RUNTIME/breaker" 2>/dev/null || :
-  echo "${BREAKER_MESSAGE}" >&2
+  echo ${shQuote(BREAKER_MESSAGE)} >&2
 fi
 
 exit $rc
@@ -407,7 +463,7 @@ case "$once_time" in ""|*[!0-9]*) echo "oc-sudo: malformed askpass one-shot mark
 
 # Empty variable is an error, not a fallback — checked before the marker is consumed.
 if [ -n "\${OPENCODE_SUDO_ASKPASS_PASSWORD+set}" ] && [ -z "$OPENCODE_SUDO_ASKPASS_PASSWORD" ]; then
-  echo "${EMPTY_PASSWORD_MESSAGE}" >&2
+  echo ${shQuote(EMPTY_PASSWORD_MESSAGE)} >&2
   exit 1
 fi
 
