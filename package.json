@@ -1,6 +1,6 @@
 {
   "name": "@mucklorna/opencode-sudo-askpass-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Passwordless sudo PATH shim for OpenCode agent sessions on Linux — zero prompt footprint",
   "license": "MIT",
   "author": "mucklorna",
