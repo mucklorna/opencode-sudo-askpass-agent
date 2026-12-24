@@ -163,7 +163,7 @@ function runHook(fake: ReturnType<typeof fakeContext>, event: ShellEvent): Recor
 }
 
 // These tests exercise Linux-only install logic (real sudo resolution). On a Linux CI box they
-// run fully; elsewhere the runtime can't install, so they are skipped (same policy as pi CI).
+// run fully; elsewhere the runtime can't install, so they are skipped.
 const onLinux = process.platform === "linux";
 
 describe("sudo-askpass-agent wiring", () => {
@@ -257,7 +257,7 @@ describe("sudo-askpass-agent wiring", () => {
         runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_PASSWORD: "pw" }));
         const report = (await fake.rpc.status()) as SudoStatusReport;
         expect(report.warnings.some((w) => w.includes("project .opencode/.env"))).toBe(true);
-        // The warning does not disable the shim (unlike the pi project-env rule).
+        // The warning does not disable the shim.
         expect(report.shimActive).toBe(true);
       });
     },

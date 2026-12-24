@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Initial OpenCode plugin port of `pi-sudo-askpass-agent`: a Linux-only `sudo` PATH shim
-  delivered through the `shell.create.before` hook, with an askpass one-shot helper,
-  `pam_faillock` guard integration and a per-session circuit breaker.
+- Initial release: a Linux-only `sudo` PATH shim delivered through the `shell.create.before`
+  hook, with an askpass one-shot helper, `pam_faillock` guard integration and a per-session
+  circuit breaker.
 - Option classifier mirroring classic sudo: rejects `-S`/`-E`/`--stdin`/`--preserve-env`
   (including unambiguous abbreviations), consumes option values, skips `K=V` env assignments,
   treats `-h host` as a remote host (auth path).

@@ -34,7 +34,6 @@ adding **nothing** to the system prompt or the tool list. The agent just runs `s
 - [Security model and limitations](#security-model-and-limitations)
 - [Password rotation](#password-rotation)
 - [Development](#development)
-- [Port notes (differences from the pi version)](#port-notes-differences-from-the-pi-version)
 - [License](#license)
 
 ## Why this exists
@@ -189,6 +188,20 @@ Everything the shim calls is baked in as an absolute path at render time; the sh
 searches `PATH` for `sudo` and never runs `eval`. The secret itself is never rendered into a
 script or written to disk — the scripts read it from the environment at call time.
 
+### Runtime and lifecycle
+
+- **Env delivery via the shell hook.** OpenCode shell children receive a prepared env snapshot;
+  `process.env` mutations from a plugin never reach them. The shim's runtime dir is prepended to
+  `event.env.PATH` (case-insensitively) per shell call, and the secret is read from the same
+  snapshot — `process.env` of the server is never touched.
+- **Lazy install.** The runtime is created on the first shell command and survives across
+  sessions; stale runtimes of crashed sessions are swept on load and on every session start
+  (only directories whose owning process is dead are removed).
+- **Session breaker.** The circuit breaker resets on every `session.created` — one session,
+  one breaker.
+- **Names-only diagnostics.** The RPC exposes only `status` and `reset` plus the `updated`
+  event; the secret value never leaves the server part by any path.
+
 ### Option classification
 
 Only options before `--` or the first non-option argument are inspected. Option values are
@@ -240,10 +253,10 @@ Pass-through commands (`-n`, `--help`, `--version`) keep working. Reset with
 - **Bypasses.** `sudoedit` and direct calls to `/usr/bin/sudo` go around the shim.
 - **Same-user threat model.** Another process running as the same user can read the shell env
   anyway; that is out of scope.
-- **Known limitation (inherited from the pi version).** When `sudo-faillock-guard --headroom`
-  reports `unknown`, the circuit breaker cannot trip; `--min 3` and the one-shot marker still
-  apply. `sudo-rs` is not verified live — one-shot marker delivery relies on classic sudo
-  inheriting `OPENCODE_SUDO_ASKPASS_ONCE` into its prompt helper before `env_reset`.
+- **Known limitation.** When `sudo-faillock-guard --headroom` reports `unknown`, the circuit
+  breaker cannot trip; `--min 3` and the one-shot marker still apply. `sudo-rs` is not verified
+  live — one-shot marker delivery relies on classic sudo inheriting `OPENCODE_SUDO_ASKPASS_ONCE`
+  into its prompt helper before `env_reset`.
 
 ## Password rotation
 
@@ -267,22 +280,6 @@ vectors and a deterministic fuzz set; behavioral tests cover exit codes, the cir
 a headroom drop, guard/secret refusals and dash-specific redirect safety. Linux-only wiring
 tests skip on non-Linux hosts. Set `OC_TEST_SHELL=/usr/bin/dash` to run the shell suite against
 a specific shell.
-
-## Port notes (differences from the pi version)
-
-This plugin is a port of [`pi-sudo-askpass-agent`](https://github.com/mucklorna/pi-sudo-askpass-agent):
-
-- **Env delivery via the shell hook.** OpenCode shell children receive a prepared env snapshot;
-  `process.env` mutations from a plugin never reach them. The shim's runtime dir is prepended to
-  `event.env.PATH` (case-insensitively) per shell call, and the secret is read from the same
-  snapshot — `process.env` of the server is never touched.
-- **The runtime installs lazily** on the first shell command and survives across sessions;
-  stale runtimes of crashed sessions are swept on load and on every session start (only
-  directories whose owning process is dead are removed).
-- **The circuit breaker resets on every `session.created`** — one session, one breaker.
-- **No `values` RPC.** Diagnostics are names-only (`status`/`reset` methods and the `updated`
-  event); the secret value never leaves the server part by any path.
-- **Project `.env` warns instead of disabling** the shim when it assigns the password key.
 
 ## License
 
