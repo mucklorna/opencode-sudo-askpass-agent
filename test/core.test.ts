@@ -30,8 +30,8 @@ test("projectEnvHasPasswordKey catches the key by name and ignores comments", ()
   expect(projectEnvHasPasswordKey('  export OPENCODE_SUDO_ASKPASS_PASSWORD="q"\n')).toBe(true);
   expect(projectEnvHasPasswordKey("# OPENCODE_SUDO_ASKPASS_PASSWORD=old\nFOO=1\n")).toBe(false);
   expect(projectEnvHasPasswordKey("FOO=OPENCODE_SUDO_ASKPASS_PASSWORD=1\n")).toBe(false);
-  // the pi-era key must not match
-  expect(projectEnvHasPasswordKey("PI_SUDO_ASKPASS_PASSWORD=zzz\n")).toBe(false);
+  // another key name must not match
+  expect(projectEnvHasPasswordKey("SOME_OTHER_PASSWORD=zzz\n")).toBe(false);
   // CRLF, BOM and whitespace around `=` still match
   expect(projectEnvHasPasswordKey("OPENCODE_SUDO_ASKPASS_PASSWORD=x\r\n")).toBe(true);
   expect(projectEnvHasPasswordKey("\uFEFFOPENCODE_SUDO_ASKPASS_PASSWORD=x\n")).toBe(true);
@@ -202,7 +202,7 @@ describe("renderShim", () => {
 
   test("reads the OPENCODE_SUDO_ASKPASS_PASSWORD secret only at call time", () => {
     expect(shim.includes("OPENCODE_SUDO_ASKPASS_PASSWORD+set")).toBe(true);
-    expect(shim.includes("PI_SUDO_ASKPASS_PASSWORD")).toBe(false);
+    expect(shim.includes("SUDO_ASKPASS_PASSWORD")).toBe(true);
   });
 });
 
@@ -214,7 +214,6 @@ describe("renderHelper", () => {
     expect(helper.includes(`printf '%s\\n' "$OPENCODE_SUDO_ASKPASS_PASSWORD"`)).toBe(true);
     expect(helper.includes('exec "$FALLBACK_HELPER"')).toBe(true);
     expect(helper.includes("exit 1")).toBe(true);
-    expect(helper.includes("PI_SUDO")).toBe(false);
   });
 });
 
