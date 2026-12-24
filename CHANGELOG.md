@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-24
+
+### Added
+
+- Initial OpenCode plugin port of `pi-sudo-askpass-agent`: a Linux-only `sudo` PATH shim
+  delivered through the `shell.create.before` hook, with an askpass one-shot helper,
+  `pam_faillock` guard integration and a per-session circuit breaker.
+- Option classifier mirroring classic sudo: rejects `-S`/`-E`/`--stdin`/`--preserve-env`
+  (including unambiguous abbreviations), consumes option values, skips `K=V` env assignments,
+  treats `-h host` as a remote host (auth path).
+- `/sudo-status` TUI command (names-only dialog, `--reset` support) and warning toasts filtered
+  by location.
+- `sudo-askpass-agent` RPC: `status` and `reset` methods plus the `updated` event; no method
+  carries the secret value.
+- Runtime installs lazily on the first shell command and survives across sessions; stale
+  runtimes of dead processes are swept using a PID owner marker.
+- Circuit breaker resets on every `session.created`; project `.opencode/.env` defining the
+  password key produces a status warning instead of disabling the shim.
+- Askpass helper refuses with an explanatory message on malformed/missing marker, missing
+  runtime dir or empty password; the one-shot marker is cleaned up after each sudo call.
+- Dash-safe breaker write (`printf ... || :`) preserving the real sudo exit code; headroom
+  normalization for leading zeros and oversized counters.
+- Differential shim-parity suite (explicit adversarial vectors + deterministic fuzz) and
+  behavioral tests (exit codes, breaker on headroom drop, shim → helper integration).
+- CI on Ubuntu and Windows, release-please automation, OIDC npm publish with cosign signing
+  and provenance attestation, Dependabot auto-merge for routine dev updates.
+
+[0.1.0]: https://github.com/mucklorna/opencode-sudo-askpass-agent/releases/tag/v0.1.0
