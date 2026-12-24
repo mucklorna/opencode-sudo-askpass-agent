@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "opencode-sudo-askpass-agent"
+abstract: "Passwordless sudo PATH shim for OpenCode agent sessions on Linux — zero prompt footprint."
+authors:
+  - name: "mucklorna"
+repository-code: "https://github.com/mucklorna/opencode-sudo-askpass-agent"
+url: "https://www.npmjs.com/package/@mucklorna/opencode-sudo-askpass-agent"
+license: MIT
