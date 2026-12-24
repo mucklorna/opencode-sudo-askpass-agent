@@ -20,6 +20,18 @@ describe("gitflow workflow wiring", () => {
     expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
   });
 
+  test("typecheck runs in the Linux test job without a second install", () => {
+    expect(ci).not.toMatch(/^  typecheck:\s*$/m);
+    expect(ci).toContain("if: runner.os == 'Linux'");
+    expect(ci).toContain("bun run typecheck");
+    expect(ci.match(/bun install --frozen-lockfile/g)?.length).toBe(1);
+  });
+
+  test("workflow and dependency-review jobs run on the slim runner", () => {
+    expect(ci).toMatch(/  workflows:\s*\n\s+timeout-minutes: 10\s*\n\s+runs-on: ubuntu-slim/);
+    expect(ci).toMatch(/  dependency-review:\s*\n\s+if: github\.event_name == 'pull_request'\s*\n\s+timeout-minutes: 10\s*\n\s+runs-on: ubuntu-slim/);
+  });
+
   test("Dependabot targets the develop integration branch", () => {
     const targets = dependabot.match(/target-branch:\s*develop/g) ?? [];
     expect(targets.length).toBe(2); // bun + github-actions ecosystems
