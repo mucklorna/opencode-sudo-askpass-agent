@@ -2,7 +2,8 @@ name: Release please
 
 # Maintains a release PR from Conventional Commits: the PR keeps package.json
 # and CHANGELOG.md in sync, and the version follows semver from the commit
-# types (feat -> minor, fix/docs/chore -> patch). When the PR merges, the
+# types (feat -> minor, fix -> patch; docs and chore are not user-facing and do
+# not trigger a release). When the PR merges, the
 # action creates the release tag and dispatches publish.yml on that tag ref,
 # so npm publish, cosign signing, and the release artifacts run with a
 # tag-pinned identity. Nothing is manual: merge the release PR and the
