@@ -331,6 +331,13 @@ a headroom drop, guard/secret refusals and missing-runtime redirect safety. Linu
 tests skip on non-Linux hosts. Set `OC_TEST_SHELL=/usr/bin/dash` to run the shell suite against
 a specific shell.
 
+## Releases
+
+Releases are automated from Conventional Commit PR titles via
+[release-please](https://github.com/googleapis/release-please): merged `feat`, `fix` and `docs`
+changes produce a release PR that is tested and merged automatically, then tagged and published
+to npm with signed artifacts and build provenance.
+
 ## License
 
 [MIT](LICENSE)
