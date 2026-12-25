@@ -88,8 +88,10 @@ describe("GitHub flow workflow wiring", () => {
     expect(releasePlease).toContain("autorelease: pending");
     expect(releasePlease).toContain("steps.release.outputs.pr");
     expect(releasePlease).toContain("gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$branch\"");
+    expect(releasePlease).toContain("actions/workflows/ci.yml/runs?head_sha=$head");
     expect(releasePlease).toContain("gh pr checks \"$pr\" --repo \"$GITHUB_REPOSITORY\" --required");
     expect(releasePlease).toContain("gh pr merge \"$pr\" --repo \"$GITHUB_REPOSITORY\" --squash --delete-branch");
+    expect(releasePlease).toContain("gh pr update-branch \"$pr\" --repo \"$GITHUB_REPOSITORY\"");
     expect(releasePlease).toContain("id: release-finalize");
     expect(releasePlease).toContain("gh workflow run publish.yml");
     expect(releasePlease.match(/googleapis\/release-please-action@/g)?.length).toBe(2);
