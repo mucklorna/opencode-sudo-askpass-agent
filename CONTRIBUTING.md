@@ -30,11 +30,15 @@ bun run typecheck
 - Every behavior change comes with a test; the differential suite is the source of truth for
   shim ↔ `classifySudoArgs` parity.
 - Conventional Commits; commits are signed off (`git commit -s`).
-- `main` and `develop` are protected and identical between releases: feature and fix work
-  goes through a pull request into `develop`, and `develop` is merged into `main` by pull
-  request (release-please opens the version PR). Use **Squash and merge**; direct pushes are
-  rejected, commits must be GPG-signed (`git config commit.gpgsign true`), and the required
-  checks (`test (ubuntu-latest)`, `test (windows-latest)`, `workflows`) must pass.
+- Follow GitHub flow: `main` is the only long-lived branch. Create short-lived branches from
+  `main` and open a pull request into `main`; use **Squash and merge** and delete the branch
+  after merge. Direct pushes are rejected, commits must be GPG-signed
+  (`git config commit.gpgsign true`), and the required checks (`test (ubuntu-latest)`,
+  `test (windows-latest)`, `workflows`) must pass on an up-to-date branch. The `main`
+  ruleset also requires signed commits, linear history and resolved review threads.
+- Dependabot updates (including majors and GitHub Actions) target `main` and are auto-merged
+  once the required checks pass. The config lives in `.github/dependabot.yml`, auto-merge in
+  `.github/workflows/dependabot-auto-merge.yml`.
 - Release tags are protected against deletion and force-pushes.
 
 ## Releases

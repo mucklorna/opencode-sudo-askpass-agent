@@ -1,18 +1,17 @@
 version: 2
 updates:
   # The project is managed by Bun (bun.lock), so dependencies update through
-  # the bun ecosystem, not npm_and_yarn.
+  # the bun ecosystem, not npm_and_yarn. Dependabot opens PRs against the
+  # default branch (main); .github/workflows/dependabot-auto-merge.yml arms
+  # every Dependabot PR for auto-merge once the required checks pass.
   - package-ecosystem: bun
     directory: /
-    target-branch: develop
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     groups:
-      # Routine dev updates are auto-merged after CI passes; dev majors stay in
-      # a separate PR for manual review. The single runtime dependency is not
-      # grouped and gets its own focused PR.
+      # Groups only keep PRs tidy; auto-merge applies to every Dependabot PR.
       development-minor:
         dependency-type: development
         update-types: ["minor", "patch"]
@@ -22,7 +21,6 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
-    target-branch: develop
     schedule:
       interval: weekly
     cooldown:

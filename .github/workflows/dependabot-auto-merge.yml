@@ -1,15 +1,16 @@
 name: Dependabot auto-merge
 
-# Arms GitHub auto-merge for routine development-dependency updates from the
-# development-minor group; required checks and signed commits still gate the
-# merge. Dev majors, runtime dependencies, and GitHub Actions stay manual.
+# Arms GitHub auto-merge for every Dependabot update; required checks and
+# signed commits still gate the merge. pull_request_target is required because
+# pull_request workflows triggered by Dependabot get a read-only GITHUB_TOKEN.
 
 on:
-  pull_request:
+  # Safe here: no checkout and no PR-controlled expressions; the token only arms auto-merge.
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, reopened, synchronize]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 permissions: {}
@@ -25,13 +26,7 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Read Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      - name: Enable auto-merge for routine dev updates
-        if: >-
-          steps.metadata.outputs.dependency-group == 'development-minor' &&
-          steps.metadata.outputs.update-type != 'version-update:semver-major'
+      - name: Enable auto-merge
         run: |
           if [ -z "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest // empty')" ]; then
             gh pr merge --auto --squash "$PR_URL"
