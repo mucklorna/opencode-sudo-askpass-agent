@@ -53,9 +53,9 @@ bumps by hand — open a regular PR and let release-please assemble the release.
 - `feat` bumps minor, `fix` and `docs` bump patch; `chore`, `ci`, `refactor`, `test`, `build`,
   `style` are hidden from releases.
 - Release automation needs no secrets and is event-driven: `release-please.yml` creates or
-  updates the release PR and approves the `action_required` CI run for its head commit. When CI
-  succeeds, `pr-automation.yml` merges the release PR (or re-dispatches `release-please.yml` to
-  refresh it when it is behind), then dispatches `release-please.yml` again to create the
-  tag/release and hand off to `publish.yml`.
-- `pr-automation.yml` also merges Dependabot PRs after CI succeeds. It runs on `workflow_run`,
-  never checks out PR code, and verifies the author/labels before merging.
+  updates the release PR and approves the `action_required` CI run for its head commit. The CI
+  workflow's `release-pr-automation` job merges the tested release PR (or re-dispatches
+  `release-please.yml` to refresh it when it is behind), then dispatches `release-please.yml`
+  again to create the tag/release and hand off to `publish.yml`.
+- `pr-automation.yml` merges Dependabot PRs after CI succeeds. It runs on `workflow_run`,
+  never checks out PR code, and verifies the author before merging.
