@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.2.1...v0.2.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** approve gated CI runs for release PRs ([#30](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/30)) ([b897156](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/b897156882b0dc10752d20aacfb550a5342131a08492bc2c1012fd3f68b079c9))
+* **ci:** discover release PRs without search index ([#23](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/23)) ([26ac8ea](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/26ac8ea7033f2a4b8d6d24981298f4b46b453d33624427f4c42c0c6264f8c68a))
+* **ci:** merge release PR from its pull_request CI run ([#31](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/31)) ([31c8bea](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/31c8bea4963c914c9f305d96b47cdbec9ca5c19d80949ef771453f46f47c655a))
+* **ci:** merge release PR inside dispatched CI run ([#29](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/29)) ([fd8147c](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/fd8147c8df74a25f44239db50eee593e8a599e2f19f4aa86a2202ffd6c6593ec))
+* **ci:** retry release merge when main moves ([#25](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/25)) ([6da596e](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/6da596ecc40a0123f7ad208e12ce61f57c47363cf636a60dffb5c10bb793c853))
+* **ci:** trigger Dependabot auto-merge after CI ([#24](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/24)) ([64a576f](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/64a576f25e2a8954f84a6a5156018c12900940ef59a5df5b928639280024821a))
+
+
+### Documentation
+
+* **readme:** document automated release flow ([#21](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/21)) ([9f98c2c](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/9f98c2cefae863aa5913440a1dc7bd08e34d2446ed31745e68611267cced0e6a))
+
 ## [0.2.1](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.2.0...v0.2.1) (2026-12-25)
 
 
