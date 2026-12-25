@@ -66,3 +66,58 @@ jobs:
     runs-on: ubuntu-slim
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
+  release-pr-automation:
+    # workflow_dispatch is the only CI trigger GITHUB_TOKEN can start for a
+    # release PR branch it created, and that run completes without a
+    # workflow_run event; merge the tested release PR right here instead.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      startsWith(github.ref_name, 'release-please--')
+    needs: [test, workflows]
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Merge tested release PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          pr=""
+          while IFS=$'\t' read -r ref number; do
+            if [ "$ref" = "$BRANCH" ]; then
+              pr="$number"
+              break
+            fi
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | "\(.head.ref)\t\(.number)"')
+          if [ -z "$pr" ]; then
+            echo "No open PR for $BRANCH"
+            exit 0
+          fi
+
+          is_release=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.labels[].name] | contains(["autorelease: pending"])')
+          if [ "$is_release" != "true" ]; then
+            echo "PR #$pr is not a pending release PR"
+            exit 0
+          fi
+
+          if gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --delete-branch; then
+            echo "Merged release PR #$pr"
+            gh workflow run release-please.yml --repo "$GITHUB_REPOSITORY" --ref main
+            exit 0
+          fi
+
+          state=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus --jq '.mergeStateStatus')
+          if [ "$state" != "BEHIND" ]; then
+            echo "Release PR #$pr cannot be merged (mergeStateStatus=$state)" >&2
+            exit 1
+          fi
+          echo "Release PR #$pr is behind main; updating branch and re-running CI"
+          gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

@@ -54,8 +54,8 @@ bumps by hand — open a regular PR and let release-please assemble the release.
   `style` are hidden from releases.
 - Release automation needs no secrets and is event-driven: `release-please.yml` creates or
   updates the release PR and dispatches `ci.yml` on its branch via `workflow_dispatch` when no
-  CI run exists for the head commit. When CI succeeds, `pr-automation.yml` merges the PR
-  (updating the branch and re-running CI if it is behind), then dispatches `release-please.yml`
-  again to create the tag/release and hand off to `publish.yml`.
-- `pr-automation.yml` also merges Dependabot PRs after CI succeeds. It runs on `workflow_run`,
-  never checks out PR code, and verifies the author/labels before merging.
+  CI run exists for the head commit. The CI workflow's `release-pr-automation` job merges the
+  tested release PR (updating the branch and re-running CI if it is behind), then dispatches
+  `release-please.yml` again to create the tag/release and hand off to `publish.yml`.
+- `pr-automation.yml` merges Dependabot PRs after CI succeeds. It runs on `workflow_run`,
+  never checks out PR code, and verifies the author before merging.
