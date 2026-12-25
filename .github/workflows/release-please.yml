@@ -2,12 +2,14 @@ name: Release please
 
 # Maintains a release PR from Conventional Commits: the PR keeps package.json
 # and CHANGELOG.md in sync, and the version follows semver from the commit
-# types (feat -> minor, fix/docs -> patch; chore/ci are not released). When the
-# PR merges, the action creates the release tag and dispatches publish.yml on
-# that tag ref, so npm publish, cosign signing, and the release artifacts run
-# with a tag-pinned identity. Nothing is manual: merge the release PR and the
-# pipeline does the rest. Release PRs are armed for auto-merge once the GitHub
-# App is configured (CONTRIBUTING.md explains the required secrets).
+# types (feat -> minor, fix/docs -> patch; chore/ci are not released).
+#
+# No secrets are required. GITHUB_TOKEN cannot trigger pull_request workflows
+# for a PR it created, so this workflow dispatches CI on the release PR branch
+# via workflow_dispatch (which GITHUB_TOKEN is allowed to trigger), waits for
+# the required checks, merges the PR, and runs release-please again on the
+# merged result to create the tag/release. The tag hand-off uses
+# workflow_dispatch too, so publish.yml starts without a tag-push event.
 
 on:
   push:
@@ -23,55 +25,77 @@ permissions: {}
 jobs:
   release-please:
     runs-on: ubuntu-slim
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
       pull-requests: write
       issues: write
       actions: write
-    env:
-      RELEASE_PLEASE_APP_ID: ${{ secrets.RELEASE_PLEASE_APP_ID }}
     steps:
-      - name: Create GitHub App token
-        id: app-token
-        if: env.RELEASE_PLEASE_APP_ID != ''
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          app-id: ${{ env.RELEASE_PLEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: write
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-
-      - name: Warn when the GitHub App is not configured
-        if: env.RELEASE_PLEASE_APP_ID == ''
-        run: |
-          echo "::warning::RELEASE_PLEASE_APP_ID/RELEASE_PLEASE_APP_PRIVATE_KEY are not set; falling back to GITHUB_TOKEN, so release PR checks and auto-merge cannot run"
-
       - id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          token: ${{ steps.app-token.outputs.token || github.token }}
+          token: ${{ github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      - name: Arm auto-merge on release PRs
+      - id: process-release-pr
+        name: Test and merge release PR
         shell: bash
-        run: |
-          for pr in $(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label 'autorelease: pending' --json number --jq '.[].number'); do
-            if [ -z "$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest // empty')" ]; then
-              gh pr merge --auto --squash --delete-branch "$pr" --repo "$GITHUB_REPOSITORY"
-            fi
-          done
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t prs < <(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label 'autorelease: pending' --json number --jq '.[].number')
+          if [ "${#prs[@]}" -eq 0 ]; then
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          merged=false
+          for pr in "${prs[@]}"; do
+            branch=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json headRefName --jq '.headRefName')
+            echo "Dispatching CI for release PR #$pr ($branch)"
+            gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+
+            ready=0
+            deadline=$((SECONDS + 720))
+            while [ "$SECONDS" -lt "$deadline" ]; do
+              buckets=$(gh pr checks "$pr" --repo "$GITHUB_REPOSITORY" --required --json bucket --jq '.[].bucket' 2>/dev/null || true)
+              if [ -n "$buckets" ]; then
+                if printf '%s\n' "$buckets" | grep -qxE 'fail|cancel'; then
+                  echo "Required checks failed for release PR #$pr" >&2
+                  exit 1
+                fi
+                if ! printf '%s\n' "$buckets" | grep -qv '^pass$'; then
+                  ready=1
+                  break
+                fi
+              fi
+              sleep 10
+            done
+            if [ "$ready" -ne 1 ]; then
+              echo "Timed out waiting for required checks on release PR #$pr" >&2
+              exit 1
+            fi
+
+            echo "Merging release PR #$pr"
+            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+            merged=true
+          done
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+
+      - id: release-finalize
+        if: steps.process-release-pr.outputs.merged == 'true'
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
       - name: Hand off to the publish pipeline
-        if: steps.release.outputs.releases_created == 'true'
+        if: steps.release.outputs.releases_created == 'true' || steps.release-finalize.outputs.releases_created == 'true'
         run: gh workflow run publish.yml --ref "$TAG_NAME" --repo "$GITHUB_REPOSITORY"
         env:
-          TAG_NAME: ${{ steps.release.outputs.tag_name }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          TAG_NAME: ${{ steps.release-finalize.outputs.tag_name || steps.release.outputs.tag_name }}
+          GH_TOKEN: ${{ github.token }}

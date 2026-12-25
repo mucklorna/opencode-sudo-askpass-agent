@@ -70,20 +70,24 @@ describe("GitHub flow workflow wiring", () => {
     expect(autoMerge).not.toContain("actions/checkout");
   });
 
-  test("auto-merge uses the GitHub App token when configured", () => {
-    expect(autoMerge).toContain("actions/create-github-app-token@");
-    expect(autoMerge).toContain("steps.app-token.outputs.token || github.token");
+  test("release automation needs no repository secrets", () => {
+    expect(autoMerge).not.toContain("secrets.");
+    expect(autoMerge).not.toContain("actions/create-github-app-token@");
+    expect(releasePlease).not.toContain("secrets.");
+    expect(releasePlease).not.toContain("actions/create-github-app-token@");
+    expect(releasePlease).not.toContain("pull_request_target");
   });
 
-  test("release-please uses a GitHub App token and arms release PR auto-merge", () => {
+  test("release-please tests, merges, and finalizes release PRs with GITHUB_TOKEN", () => {
     expect(releasePlease).toMatch(/^  push:\s*\n\s+branches: \[main\]/m);
-    expect(releasePlease).toContain("actions/create-github-app-token@");
-    expect(releasePlease).toContain("secrets.RELEASE_PLEASE_APP_ID");
-    expect(releasePlease).toContain("secrets.RELEASE_PLEASE_APP_PRIVATE_KEY");
-    expect(releasePlease).toContain("steps.app-token.outputs.token || github.token");
+    expect(releasePlease).toMatch(/^  workflow_dispatch:\s*$/m);
     expect(releasePlease).toContain("autorelease: pending");
-    expect(releasePlease).toContain("gh pr merge --auto --squash --delete-branch");
-    expect(releasePlease).not.toContain("pull_request_target");
+    expect(releasePlease).toContain("gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$branch\"");
+    expect(releasePlease).toContain("gh pr checks \"$pr\" --repo \"$GITHUB_REPOSITORY\" --required");
+    expect(releasePlease).toContain("gh pr merge \"$pr\" --repo \"$GITHUB_REPOSITORY\" --squash --delete-branch");
+    expect(releasePlease).toContain("id: release-finalize");
+    expect(releasePlease).toContain("gh workflow run publish.yml");
+    expect(releasePlease.match(/googleapis\/release-please-action@/g)?.length).toBe(2);
   });
 
   test("docs commits are release-worthy alongside feat and fix", () => {
