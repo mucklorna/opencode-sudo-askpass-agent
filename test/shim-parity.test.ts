@@ -106,7 +106,7 @@ function withFixture<T>(fn: (fx: Fixture) => T, over?: { sudoStub?: string }): T
 function runShim(fx: Fixture, args: readonly string[], env?: Record<string, string | undefined>, shell = SHELL) {
   rmSync(fx.log, { force: true });
   const merged: Record<string, string> = {};
-  for (const [k, v] of Object.entries({ ...process.env, OPENCODE_SUDO_ASKPASS_PASSWORD: "sentinel", SHIM_SUDO_LOG: toPosix(fx.log), ...env }))
+  for (const [k, v] of Object.entries({ ...process.env, OPENCODE_SUDO_ASKPASS_PASSWORD: "sentinel", OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD: "", SHIM_SUDO_LOG: toPosix(fx.log), ...env }))
     if (v !== undefined) merged[k] = v;
   const r = spawnSync(shell, [fx.shim, ...args], { encoding: "utf8", env: merged });
   return { status: r.status, argv: readInvocation(fx.log), stderr: r.stderr ?? "" };
@@ -339,6 +339,54 @@ describe.skipIf(SHELL === "")("shim parity", () => {
       expect(r.status).toBe(1);
       expect(r.argv).toBeNull();
       expect(r.stderr).toContain("askpass helper");
+    });
+  });
+
+  test("shim: the explicit no-guard override skips a missing guard only", { timeout: 60_000 }, () => {
+    const allow = { OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD: "1" };
+    // Missing guard + flag=1 → sudo runs, warning on stderr, breaker never created.
+    withFixture((fx) => {
+      rmSync(join(fx.dir, "guard-stub.sh"), { force: true });
+      const r = runShim(fx, ["-l"], allow);
+      expect(r.status).toBe(0);
+      expect(r.argv).toEqual(["-A", "-l"]);
+      expect(r.stderr).toContain("ALLOW_NO_GUARD");
+      expect(r.stderr).toContain("without pam_faillock");
+      expect(existsSync(join(fx.dir, "rt", "breaker"))).toBe(false);
+    });
+    // Missing guard without the exact value "1" → still fail-closed.
+    for (const value of [undefined, "", "0", "true", " 1"]) {
+      withFixture((fx) => {
+        rmSync(join(fx.dir, "guard-stub.sh"), { force: true });
+        const r = runShim(fx, ["-l"], { OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD: value });
+        expect(r.status).toBe(1);
+        expect(r.argv).toBeNull();
+        expect(r.stderr).toContain("sudo-faillock-guard");
+      });
+    }
+    // A present guard still runs and can refuse even with the flag set.
+    withFixture((fx) => {
+      writeFileSync(join(fx.dir, "guard-stub.sh"), "#!/bin/sh\nexit 1\n");
+      chmodSync(join(fx.dir, "guard-stub.sh"), 0o755);
+      const r = runShim(fx, ["-l"], allow);
+      expect(r.status).toBe(1);
+      expect(r.argv).toBeNull();
+    });
+    // An open breaker still refuses with the flag set.
+    withFixture((fx) => {
+      rmSync(join(fx.dir, "guard-stub.sh"), { force: true });
+      writeFileSync(join(fx.dir, "rt", "breaker"), "");
+      const r = runShim(fx, ["-l"], allow);
+      expect(r.status).toBe(1);
+      expect(r.argv).toBeNull();
+      expect(r.stderr).toContain("sudo authentication failed");
+    });
+    // Passthrough does not involve the guard at all.
+    withFixture((fx) => {
+      rmSync(join(fx.dir, "guard-stub.sh"), { force: true });
+      const r = runShim(fx, ["-n", "-l"], allow);
+      expect(r.argv).toEqual(["-n", "-l"]);
+      expect(r.stderr).toBe("");
     });
   });
 

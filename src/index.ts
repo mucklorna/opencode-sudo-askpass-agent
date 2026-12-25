@@ -15,6 +15,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import {
+  ALLOW_NO_GUARD_KEY,
+  allowNoGuardEnabled,
   classifySecretSource,
   PASSWORD_KEY,
   passFileOk,
@@ -41,6 +43,8 @@ const PROJECT_ENV_WARNING =
   `project .opencode/.env defines ${PASSWORD_KEY}; move it to ~/.config/opencode/.env`;
 const GLOBAL_ENV_WARNING =
   "~/.config/opencode/.env is accessible by group/other; run chmod 600";
+const NO_GUARD_OVERRIDE_WARNING =
+  `sudo-faillock-guard is missing or not trusted; running without pam_faillock protection because ${ALLOW_NO_GUARD_KEY}=1`;
 
 /** Home directory for baked-in askpass paths (HOME wins over passwd). */
 function homeDir(): string {
@@ -194,7 +198,9 @@ export function defineSudoAskpassAgent(deps: {
         shimInactiveReason: string;
         /** Last secret category observed in a shell env snapshot (never the value). */
         secretSource: SudoStatusReport["secretSource"] | null;
-      } = { runtimeDir: null, shimInactiveReason: "", secretSource: null };
+        /** Last no-guard override value observed in a shell env snapshot; null before the first. */
+        allowNoGuard: boolean | null;
+      } = { runtimeDir: null, shimInactiveReason: "", secretSource: null, allowNoGuard: null };
 
       const tmpRoot = deps.tmpRoot ?? tmpdir();
       const runtimePrefix = join(tmpRoot, RUNTIME_PREFIX);
@@ -250,10 +256,11 @@ export function defineSudoAskpassAgent(deps: {
         }
       };
 
-      const collectStatusWarnings = (cwd: string): string[] => {
+      const collectStatusWarnings = (cwd: string, guardOk: boolean, allowNoGuard: boolean): string[] => {
         const warnings: string[] = [];
         if (projectEnvDefinesPassword(cwd)) warnings.push(PROJECT_ENV_WARNING);
         if (isGlobalEnvTooOpen()) warnings.push(GLOBAL_ENV_WARNING);
+        if (!guardOk && allowNoGuard) warnings.push(NO_GUARD_OVERRIDE_WARNING);
         return warnings;
       };
 
@@ -262,6 +269,8 @@ export function defineSudoAskpassAgent(deps: {
         const paths = askpassFilePaths();
         const guardOk = userExecutableOk(readFileStat(paths.guard), uid);
         const passOk = passFileOk(readFileStat(paths.passFile), uid);
+        const allowNoGuard =
+          state.allowNoGuard ?? allowNoGuardEnabled(readEnv(process.env, ALLOW_NO_GUARD_KEY));
         return {
           shimActive: state.runtimeDir !== null && existsSync(state.runtimeDir),
           reason: state.shimInactiveReason,
@@ -271,7 +280,7 @@ export function defineSudoAskpassAgent(deps: {
           passFileOk: passOk,
           guardOk,
           headroom: guardOk ? readGuardHeadroom(paths.guard) : "unknown",
-          warnings: collectStatusWarnings(cwd),
+          warnings: collectStatusWarnings(cwd, guardOk, allowNoGuard),
         };
       };
 
@@ -289,6 +298,7 @@ export function defineSudoAskpassAgent(deps: {
       // The secret category is observed from the same snapshot — the value is dropped.
       const hookRegistration = await ctx.shell.hook("create.before", (event) => {
         state.secretSource = classifySecretSource(readEnv(event.env, PASSWORD_KEY));
+        state.allowNoGuard = allowNoGuardEnabled(readEnv(event.env, ALLOW_NO_GUARD_KEY));
         const runtimeDir = runtimeForShell();
         if (runtimeDir === null) return;
         const pathKey = pathEnvKey(event.env) ?? "PATH";

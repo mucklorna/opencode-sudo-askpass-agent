@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ALLOW_NO_GUARD_KEY,
+  allowNoGuardEnabled,
   classifySecretSource,
   classifySudoArgs,
   formatSudoStatus,
@@ -91,6 +93,12 @@ describe("classifySudoArgs", () => {
 
 const stat = (over: Partial<FileStat>): FileStat =>
   ({ isFile: true, mode: 0o755, uid: 1000, size: 10, ...over });
+
+test("ALLOW_NO_GUARD_KEY / allowNoGuardEnabled: only the exact value 1 enables the override", () => {
+  expect(ALLOW_NO_GUARD_KEY).toBe("OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD");
+  expect(allowNoGuardEnabled("1")).toBe(true);
+  for (const v of ["", "0", "true", "yes", " 1", "1 ", undefined]) expect(allowNoGuardEnabled(v)).toBe(false);
+});
 
 test("classifySecretSource: env/empty/fallback", () => {
   expect(classifySecretSource("pw")).toBe("env");
@@ -246,6 +254,12 @@ describe("renderShim", () => {
   test("reads the OPENCODE_SUDO_ASKPASS_PASSWORD secret only at call time", () => {
     expect(shim.includes("OPENCODE_SUDO_ASKPASS_PASSWORD+set")).toBe(true);
     expect(shim.includes("$OPENCODE_SUDO_ASKPASS_PASSWORD")).toBe(true);
+  });
+
+  test("reads the no-guard flag at call time and guards the headroom reads", () => {
+    expect(shim.includes("OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD")).toBe(true);
+    expect(shim.includes('if [ "$guard_active" -eq 1 ]; then')).toBe(true);
+    expect(shim.includes("without pam_faillock protection")).toBe(true);
   });
 });
 

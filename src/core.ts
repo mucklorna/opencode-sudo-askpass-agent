@@ -42,6 +42,15 @@ export function prependPath(pathEnv: string | undefined, dir: string): string {
 const PASSWORD_KEY = "OPENCODE_SUDO_ASKPASS_PASSWORD";
 export { PASSWORD_KEY };
 
+/** Opt-in override that lets the shim proceed when sudo-faillock-guard is missing. */
+const ALLOW_NO_GUARD_KEY = "OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD";
+export { ALLOW_NO_GUARD_KEY };
+
+/** The override is enabled only by the exact value "1". */
+export function allowNoGuardEnabled(value: string | undefined): boolean {
+  return value === "1";
+}
+
 /** Repeated shim message pointing the user at the reset command (not exported: internal text). */
 const BREAKER_MESSAGE = "sudo authentication failed; fix password, then /sudo-status --reset";
 
@@ -403,13 +412,22 @@ if [ ! -x "$HELPER" ]; then
   exit 1
 fi
 
-# Guard: fail-closed; only executability is checked here (owner/mode are reported by
-# the status RPC), the guard itself prints why it refuses.
+# Guard: fail-closed by default; only executability is checked here (owner/mode are
+# reported by the status RPC), the guard itself prints why it refuses. The explicit
+# OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1 override skips the guard only when it is absent;
+# a present guard is always run.
+guard_active=1
 if [ ! -x "$GUARD" ]; then
-  echo "oc-sudo: sudo-faillock-guard is missing or not executable; install sudo-askpass-agent" >&2
-  exit 1
+  if [ "\${OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD:-}" != "1" ]; then
+    echo "oc-sudo: sudo-faillock-guard is missing or not executable; install sudo-askpass-agent (or set OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1 to run without pam_faillock protection)" >&2
+    exit 1
+  fi
+  echo "oc-sudo: warning: sudo-faillock-guard is missing; running without pam_faillock protection (OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1)" >&2
+  guard_active=0
 fi
-"$GUARD" --min 3 || exit 1
+if [ "$guard_active" -eq 1 ]; then
+  "$GUARD" --min 3 || exit 1
+fi
 
 headroom() {
   case "$1" in
@@ -420,7 +438,10 @@ headroom() {
       if [ "\${#h}" -gt 9 ]; then echo unknown; else echo "$h"; fi ;;
   esac
 }
-before=$(headroom "$("$GUARD" --headroom)")
+before=unknown
+if [ "$guard_active" -eq 1 ]; then
+  before=$(headroom "$("$GUARD" --headroom)")
+fi
 ONCE="once.$$.$(date +%s)"
 export SUDO_ASKPASS="$HELPER"
 export OPENCODE_SUDO_ASKPASS_ONCE="$ONCE"
@@ -429,7 +450,10 @@ export OPENCODE_SUDO_ASKPASS_ONCE="$ONCE"
 rc=$?
 rm -rf "$RUNTIME/$ONCE" 2>/dev/null || :
 
-after=$(headroom "$("$GUARD" --headroom)")
+after=unknown
+if [ "$guard_active" -eq 1 ]; then
+  after=$(headroom "$("$GUARD" --headroom)")
+fi
 if [ "$before" != unknown ] && [ "$after" != unknown ] && [ "$after" -lt "$before" ]; then
   printf '' > "$RUNTIME/breaker" 2>/dev/null || :
   echo ${shQuote(BREAKER_MESSAGE)} >&2

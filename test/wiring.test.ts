@@ -244,6 +244,54 @@ describe("sudo-askpass-agent wiring", () => {
     },
   );
 
+  test.skipIf(!onLinux)("missing guard with the explicit no-guard override adds a status warning", async () => {
+      await withFakeHome(async (home, tmpRoot) => {
+        rmSync(join(home, ".local", "bin", "sudo-faillock-guard"));
+        const fake = fakeContext({ platform: "linux", directory: home, tmpRoot });
+        await fake.setupPromise;
+
+        // Flag arrives only through the shell env snapshot (env-loader).
+        runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD: "1" }));
+        let report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.guardOk).toBe(false);
+        expect(report.headroom).toBe("unknown");
+        expect(report.warnings.some((w) => w.includes("ALLOW_NO_GUARD") && w.includes("sudo-faillock-guard"))).toBe(true);
+
+        // Without the flag there is no override warning.
+        runHook(fake, shellEvent({ PATH: "/usr/bin" }));
+        report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.warnings.some((w) => w.includes("ALLOW_NO_GUARD"))).toBe(false);
+
+        // A non-"1" value in the snapshot is not an override and produces no warning.
+        runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD: "true" }));
+        report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.warnings.some((w) => w.includes("ALLOW_NO_GUARD"))).toBe(false);
+
+        // The process.env fallback before the first shell snapshot.
+        const prev = process.env.OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD;
+        process.env.OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD = "1";
+        try {
+          const fresh = fakeContext({ platform: "linux", directory: home, tmpRoot });
+          await fresh.setupPromise;
+          const early = (await fresh.rpc.status()) as SudoStatusReport;
+          expect(early.warnings.some((w) => w.includes("missing or not trusted") && w.includes("ALLOW_NO_GUARD"))).toBe(true);
+        } finally {
+          if (prev === undefined) delete process.env.OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD;
+          else process.env.OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD = prev;
+        }
+
+        // The warning is also gone once the guard exists again, even with the flag set.
+        const guard = join(home, ".local", "bin", "sudo-faillock-guard");
+        writeFileSync(guard, "#!/bin/sh\nif [ \"$1\" = \"--headroom\" ]; then echo 5; fi\nexit 0\n");
+        chmodSync(guard, 0o755);
+        runHook(fake, shellEvent({ PATH: "/usr/bin", OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD: "1" }));
+        report = (await fake.rpc.status()) as SudoStatusReport;
+        expect(report.guardOk).toBe(true);
+        expect(report.warnings.some((w) => w.includes("ALLOW_NO_GUARD"))).toBe(false);
+      });
+    },
+  );
+
   test.skipIf(!onLinux)("project .opencode/.env with the password key is reported as a warning", async () => {
       await withFakeHome(async (home, tmpRoot) => {
         const project = join(home, "project");
