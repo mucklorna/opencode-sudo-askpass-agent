@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Explicit `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` override: when `sudo-faillock-guard` is
+  missing, the shim proceeds without the guard (with a stderr warning and a `/sudo-status`
+  warning) instead of refusing. The default stays fail-closed; a present guard is always run,
+  and the circuit breaker cannot trip because headroom is `unknown` in that mode.
+
 ## [0.1.1](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.1.0...v0.1.1) (2026-12-24)
 
 
