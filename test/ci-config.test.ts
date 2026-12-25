@@ -25,9 +25,12 @@ describe("GitHub flow workflow wiring", () => {
     expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
   });
 
-  test("typecheck runs in the Linux test job without a second install", () => {
+  test("CI runs on Linux only without a separate typecheck job", () => {
     expect(ci).not.toMatch(/^  typecheck:\s*$/m);
-    expect(ci).toContain("if: runner.os == 'Linux'");
+    expect(ci).not.toContain("windows-latest");
+    expect(ci).not.toContain("matrix:");
+    expect(ci).toMatch(/  test:\s*\n\s+timeout-minutes: 15\s*\n\s+runs-on: ubuntu-latest/);
+    expect(ci).toContain("bun test --coverage");
     expect(ci).toContain("bun run typecheck");
     expect(ci.match(/bun install --frozen-lockfile/g)?.length).toBe(1);
   });
