@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const dependabot = readFileSync(new URL("../.github/dependabot.yml", import.meta.url), "utf8");
 const autoMerge = readFileSync(new URL("../.github/workflows/dependabot-auto-merge.yml", import.meta.url), "utf8");
+const releasePlease = readFileSync(new URL("../.github/workflows/release-please.yml", import.meta.url), "utf8");
+const releaseConfig = JSON.parse(
+  readFileSync(new URL("../release-please-config.json", import.meta.url), "utf8"),
+) as { "changelog-sections"?: { type: string; hidden?: boolean }[] };
 
 describe("GitHub flow workflow wiring", () => {
   test("CI runs on pushes to main only", () => {
@@ -64,5 +68,34 @@ describe("GitHub flow workflow wiring", () => {
     expect(autoMerge).not.toContain("dependency-group");
     expect(autoMerge).not.toContain("fetch-metadata");
     expect(autoMerge).not.toContain("actions/checkout");
+  });
+
+  test("auto-merge uses the GitHub App token when configured", () => {
+    expect(autoMerge).toContain("actions/create-github-app-token@");
+    expect(autoMerge).toContain("steps.app-token.outputs.token || github.token");
+  });
+
+  test("release-please uses a GitHub App token and arms release PR auto-merge", () => {
+    expect(releasePlease).toMatch(/^  push:\s*\n\s+branches: \[main\]/m);
+    expect(releasePlease).toContain("actions/create-github-app-token@");
+    expect(releasePlease).toContain("secrets.RELEASE_PLEASE_APP_ID");
+    expect(releasePlease).toContain("secrets.RELEASE_PLEASE_APP_PRIVATE_KEY");
+    expect(releasePlease).toContain("steps.app-token.outputs.token || github.token");
+    expect(releasePlease).toContain("autorelease: pending");
+    expect(releasePlease).toContain("gh pr merge --auto --squash --delete-branch");
+    expect(releasePlease).not.toContain("pull_request_target");
+  });
+
+  test("docs commits are release-worthy alongside feat and fix", () => {
+    const visible = (releaseConfig["changelog-sections"] ?? [])
+      .filter((s) => s.hidden !== true)
+      .map((s) => s.type);
+    expect(visible).toEqual(expect.arrayContaining(["feat", "fix", "docs"]));
+    expect(visible).not.toContain("ci");
+  });
+
+  test("CI validates Conventional Commit PR titles in the required workflows job", () => {
+    expect(ci).toContain("Validate Conventional Commit PR title");
+    expect(ci).toContain("github.event.pull_request.title");
   });
 });
