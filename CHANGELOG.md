@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.1.1...v0.2.0) (2026-12-25)
+
+
+### Features
+
+* add explicit no-guard override ([#14](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/14)) ([e633da2](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/e633da2065050bf91c138d7e11bf7852d94a99eafd91681070cf21a088d0b58e))
+
 ## [Unreleased]
 
 ### Added
