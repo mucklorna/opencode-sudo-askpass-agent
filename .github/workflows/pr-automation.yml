@@ -1,0 +1,82 @@
+name: PR automation
+
+# Event-driven post-CI automation using only GITHUB_TOKEN. workflow_run is used
+# because GITHUB_TOKEN does not trigger pull_request workflows, and
+# pull_request_target is blocked by default in public repositories. This
+# workflow never checks out or runs PR code.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  automate:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.repository == 'mucklorna/opencode-sudo-askpass-agent' &&
+      (startsWith(github.event.workflow_run.head_branch, 'dependabot/') ||
+       startsWith(github.event.workflow_run.head_branch, 'release-please--'))
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Merge ready automated PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          pr=""
+          while IFS=$'\t' read -r ref number; do
+            if [ "$ref" = "$BRANCH" ]; then
+              pr="$number"
+              break
+            fi
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | "\(.head.ref)\t\(.number)"')
+          if [ -z "$pr" ]; then
+            echo "No open PR for $BRANCH"
+            exit 0
+          fi
+
+          if [[ "$BRANCH" == dependabot/* ]]; then
+            author=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.user.login')
+            if [ "$author" != "dependabot[bot]" ]; then
+              echo "PR #$pr is not authored by Dependabot"
+              exit 0
+            fi
+          elif [[ "$BRANCH" == release-please--* ]]; then
+            is_release=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.labels[].name] | contains(["autorelease: pending"])')
+            if [ "$is_release" != "true" ]; then
+              echo "PR #$pr is not a pending release PR"
+              exit 0
+            fi
+          else
+            exit 0
+          fi
+
+          if gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --delete-branch; then
+            echo "Merged PR #$pr"
+            gh workflow run release-please.yml --repo "$GITHUB_REPOSITORY" --ref main
+            exit 0
+          fi
+
+          state=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus --jq '.mergeStateStatus')
+          if [ "$state" != "BEHIND" ]; then
+            echo "PR #$pr cannot be merged (mergeStateStatus=$state)" >&2
+            exit 1
+          fi
+          echo "PR #$pr is behind main; updating branch and re-running CI"
+          gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const dependabot = readFileSync(new URL("../.github/dependabot.yml", import.meta.url), "utf8");
-const autoMerge = readFileSync(new URL("../.github/workflows/dependabot-auto-merge.yml", import.meta.url), "utf8");
+const automation = readFileSync(new URL("../.github/workflows/pr-automation.yml", import.meta.url), "utf8");
 const releasePlease = readFileSync(new URL("../.github/workflows/release-please.yml", import.meta.url), "utf8");
 const releaseConfig = JSON.parse(
   readFileSync(new URL("../release-please-config.json", import.meta.url), "utf8"),
@@ -59,45 +59,52 @@ describe("GitHub flow workflow wiring", () => {
     expect(publish).toContain("no-cache: true");
   });
 
-  test("auto-merge runs after CI for Dependabot pull requests in this repository", () => {
-    expect(autoMerge).toMatch(/^  workflow_run:/m);
-    expect(autoMerge).not.toMatch(/^  pull_request:/m);
-    expect(autoMerge).not.toMatch(/^  pull_request_target:/m);
-    expect(autoMerge).toContain("workflows: [CI]");
-    expect(autoMerge).toContain("github.event.workflow_run.event == 'pull_request'");
-    expect(autoMerge).toContain("github.event.workflow_run.conclusion == 'success'");
-    expect(autoMerge).toContain("startsWith(github.event.workflow_run.head_branch, 'dependabot/')");
-    expect(autoMerge).toContain("github.repository == 'mucklorna/opencode-sudo-askpass-agent'");
+  test("PR automation runs after CI for automated branches in this repository", () => {
+    expect(automation).toMatch(/^  workflow_run:/m);
+    expect(automation).not.toMatch(/^  pull_request:/m);
+    expect(automation).not.toMatch(/^  pull_request_target:/m);
+    expect(automation).toContain("workflows: [CI]");
+    expect(automation).toContain("github.event.workflow_run.conclusion == 'success'");
+    expect(automation).toContain("github.event.workflow_run.head_repository.full_name == github.repository");
+    expect(automation).toContain("startsWith(github.event.workflow_run.head_branch, 'dependabot/')");
+    expect(automation).toContain("startsWith(github.event.workflow_run.head_branch, 'release-please--')");
+    expect(automation).toContain("github.repository == 'mucklorna/opencode-sudo-askpass-agent'");
   });
 
-  test("auto-merge covers all Dependabot updates and never checks out PR code", () => {
-    expect(autoMerge).toContain("gh pr merge --auto --squash");
-    expect(autoMerge).not.toContain("dependency-group");
-    expect(autoMerge).not.toContain("fetch-metadata");
-    expect(autoMerge).not.toContain("actions/checkout");
+  test("PR automation verifies PR identity and never checks out PR code", () => {
+    expect(automation).toContain("gh pr merge \"$pr\" --repo \"$GITHUB_REPOSITORY\" --squash --delete-branch");
+    expect(automation).toContain("dependabot[bot]");
+    expect(automation).toContain("autorelease: pending");
+    expect(automation).not.toContain("dependency-group");
+    expect(automation).not.toContain("fetch-metadata");
+    expect(automation).not.toContain("actions/checkout");
   });
 
-  test("release automation needs no repository secrets", () => {
-    expect(autoMerge).not.toContain("secrets.");
-    expect(autoMerge).not.toContain("actions/create-github-app-token@");
+  test("release automation needs no repository secrets and is event-driven", () => {
+    expect(automation).not.toContain("secrets.");
+    expect(automation).not.toContain("actions/create-github-app-token@");
     expect(releasePlease).not.toContain("secrets.");
     expect(releasePlease).not.toContain("actions/create-github-app-token@");
     expect(releasePlease).not.toContain("pull_request_target");
+    expect(releasePlease).not.toContain("while [");
+    expect(releasePlease).not.toContain("gh pr merge");
   });
 
-  test("release-please tests, merges, and finalizes release PRs with GITHUB_TOKEN", () => {
+  test("release-please dispatches CI for release PRs and hands off publishing", () => {
     expect(releasePlease).toMatch(/^  push:\s*\n\s+branches: \[main\]/m);
     expect(releasePlease).toMatch(/^  workflow_dispatch:\s*$/m);
     expect(releasePlease).toContain("autorelease: pending");
     expect(releasePlease).toContain("steps.release.outputs.pr");
     expect(releasePlease).toContain("gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$branch\"");
     expect(releasePlease).toContain("actions/workflows/ci.yml/runs?head_sha=$head");
-    expect(releasePlease).toContain("gh pr checks \"$pr\" --repo \"$GITHUB_REPOSITORY\" --required");
-    expect(releasePlease).toContain("gh pr merge \"$pr\" --repo \"$GITHUB_REPOSITORY\" --squash --delete-branch");
-    expect(releasePlease).toContain("gh pr update-branch \"$pr\" --repo \"$GITHUB_REPOSITORY\"");
-    expect(releasePlease).toContain("id: release-finalize");
     expect(releasePlease).toContain("gh workflow run publish.yml");
-    expect(releasePlease.match(/googleapis\/release-please-action@/g)?.length).toBe(2);
+    expect(releasePlease.match(/googleapis\/release-please-action@/g)?.length).toBe(1);
+  });
+
+  test("PR automation merges release PRs and dispatches release-please", () => {
+    expect(automation).toContain("gh pr update-branch \"$pr\" --repo \"$GITHUB_REPOSITORY\"");
+    expect(automation).toContain("gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$BRANCH\"");
+    expect(automation).toContain("gh workflow run release-please.yml --repo \"$GITHUB_REPOSITORY\" --ref main");
   });
 
   test("docs commits are release-worthy alongside feat and fix", () => {

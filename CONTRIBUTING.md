@@ -36,9 +36,9 @@ bun run typecheck
   (`git config commit.gpgsign true`), and the required checks (`test`, `workflows`) must pass on
   an up-to-date branch. The `main`
   ruleset also requires signed commits, linear history and resolved review threads.
-- Dependabot updates (including majors and GitHub Actions) target `main` and are auto-merged
-  once the required checks pass. The config lives in `.github/dependabot.yml`, auto-merge in
-  `.github/workflows/dependabot-auto-merge.yml`.
+- Dependabot updates (including majors and GitHub Actions) target `main` and are merged
+  automatically once the required checks pass. The config lives in `.github/dependabot.yml`,
+  PR automation in `.github/workflows/pr-automation.yml`.
 - Release tags are protected against deletion and force-pushes.
 
 ## Releases
@@ -52,9 +52,10 @@ bumps by hand — open a regular PR and let release-please assemble the release.
   `main` uses squash-merge, the PR title becomes the commit message release-please sees.
 - `feat` bumps minor, `fix` and `docs` bump patch; `chore`, `ci`, `refactor`, `test`, `build`,
   `style` are hidden from releases.
-- Release automation needs no secrets. `GITHUB_TOKEN` cannot trigger `pull_request` workflows
-  for a release PR it created, so `release-please.yml` dispatches `ci.yml` on the release PR
-  branch via `workflow_dispatch`, waits for the required checks, merges the release PR, runs
-  release-please again to create the tag/release, and dispatches `publish.yml` on that tag.
-- Dependabot PRs are armed for auto-merge by `dependabot-auto-merge.yml` after CI passes
-  (`workflow_run`, no PR code checkout); required checks still gate the merge.
+- Release automation needs no secrets and is event-driven: `release-please.yml` creates or
+  updates the release PR and dispatches `ci.yml` on its branch via `workflow_dispatch` when no
+  CI run exists for the head commit. When CI succeeds, `pr-automation.yml` merges the PR
+  (updating the branch and re-running CI if it is behind), then dispatches `release-please.yml`
+  again to create the tag/release and hand off to `publish.yml`.
+- `pr-automation.yml` also merges Dependabot PRs after CI succeeds. It runs on `workflow_run`,
+  never checks out PR code, and verifies the author/labels before merging.
