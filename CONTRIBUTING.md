@@ -52,19 +52,9 @@ bumps by hand — open a regular PR and let release-please assemble the release.
   `main` uses squash-merge, the PR title becomes the commit message release-please sees.
 - `feat` bumps minor, `fix` and `docs` bump patch; `chore`, `ci`, `refactor`, `test`, `build`,
   `style` are hidden from releases.
-- Release PRs labeled `autorelease: pending` are armed for auto-merge by the release-please
-  workflow once required checks pass. Merging the release PR creates the tag/release and
-  dispatches `publish.yml`.
-- The GitHub App token is required so release PRs trigger CI and auto-merge can merge them;
-  `GITHUB_TOKEN` remains a fallback with a warning when the App is not configured.
-
-### Release automation setup (one-time)
-
-Create a GitHub App owned by the repository owner, install it on this repository, and add its
-credentials as Actions secrets:
-
-1. App permissions: **Contents: Read and write**, **Pull requests: Read and write**,
-   **Issues: Read and write**, **Actions: Read and write**. No webhook is needed.
-2. Install the App on `mucklorna/opencode-sudo-askpass-agent`.
-3. Add repository secrets `RELEASE_PLEASE_APP_ID` (App ID) and
-   `RELEASE_PLEASE_APP_PRIVATE_KEY` (generated App private key, `.pem` contents).
+- Release automation needs no secrets. `GITHUB_TOKEN` cannot trigger `pull_request` workflows
+  for a release PR it created, so `release-please.yml` dispatches `ci.yml` on the release PR
+  branch via `workflow_dispatch`, waits for the required checks, merges the release PR, runs
+  release-please again to create the tag/release, and dispatches `publish.yml` on that tag.
+- Dependabot PRs are armed for auto-merge by `dependabot-auto-merge.yml`; required checks still
+  gate the merge.
