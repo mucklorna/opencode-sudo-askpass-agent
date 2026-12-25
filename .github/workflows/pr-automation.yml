@@ -22,7 +22,8 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.repository == 'mucklorna/opencode-sudo-askpass-agent' &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      (startsWith(github.event.workflow_run.head_branch, 'dependabot/') ||
+       startsWith(github.event.workflow_run.head_branch, 'release-please--'))
     runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
@@ -30,7 +31,7 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - name: Merge ready Dependabot PR
+      - name: Merge ready automated PR
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,9 +50,19 @@ jobs:
             exit 0
           fi
 
-          author=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.user.login')
-          if [ "$author" != "dependabot[bot]" ]; then
-            echo "PR #$pr is not authored by Dependabot"
+          if [[ "$BRANCH" == dependabot/* ]]; then
+            author=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.user.login')
+            if [ "$author" != "dependabot[bot]" ]; then
+              echo "PR #$pr is not authored by Dependabot"
+              exit 0
+            fi
+          elif [[ "$BRANCH" == release-please--* ]]; then
+            is_release=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.labels[].name] | contains(["autorelease: pending"])')
+            if [ "$is_release" != "true" ]; then
+              echo "PR #$pr is not a pending release PR"
+              exit 0
+            fi
+          else
             exit 0
           fi
 
@@ -66,6 +77,23 @@ jobs:
             echo "PR #$pr cannot be merged (mergeStateStatus=$state)" >&2
             exit 1
           fi
-          echo "PR #$pr is behind main; updating branch and re-running CI"
+
+          if [[ "$BRANCH" == release-please--* ]]; then
+            echo "Release PR #$pr is behind main; re-dispatching release-please to refresh it"
+            gh workflow run release-please.yml --repo "$GITHUB_REPOSITORY" --ref main
+            exit 0
+          fi
+
+          echo "PR #$pr is behind main; updating branch and approving the new CI run"
           gh pr update-branch "$pr" --repo "$GITHUB_REPOSITORY"
-          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          head=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq '.headRefOid')
+          for _ in 1 2 3 4 5; do
+            run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$head&per_page=10" --jq '[.workflow_runs[] | select(.status == "action_required" or .conclusion == "action_required")][0].id // empty')
+            if [ -n "$run_id" ]; then
+              gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/approve" >/dev/null
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "No action_required CI run appeared for PR #$pr" >&2
+          exit 1
