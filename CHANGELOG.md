@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.2.0...v0.2.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ci:** correct release-please commit type comment ([#17](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/17)) ([9db34cb](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/9db34cbf38743f96a6511476bb332c0162a9c589512f1e9dc3be1e08d21f680d))
+
+
+### Documentation
+
+* **readme:** clarify password source and guard requirements ([#16](https://github.com/mucklorna/opencode-sudo-askpass-agent/issues/16)) ([c575d4b](https://github.com/mucklorna/opencode-sudo-askpass-agent/commit/c575d4b1d3dd1f6c0a2cfd36853e63d43e275bb20c7fc0251390a8e2f785be91))
+
 ## [0.2.0](https://github.com/mucklorna/opencode-sudo-askpass-agent/compare/v0.1.1...v0.2.0) (2026-12-25)
 
 
