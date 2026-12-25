@@ -320,7 +320,7 @@ a user convenience, not a control that restrains the agent.
 ```sh
 bun install
 bun test            # unit + differential shim tests (POSIX shell required for the shell suite)
-bun run test:coverage   # Linux only: Windows skips the Linux wiring tests, so the 99% threshold fails there
+bun run test:coverage   # 99% threshold (Linux; Windows skips the Linux-only wiring tests)
 bun run typecheck
 ```
 

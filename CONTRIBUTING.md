@@ -33,8 +33,8 @@ bun run typecheck
 - Follow GitHub flow: `main` is the only long-lived branch. Create short-lived branches from
   `main` and open a pull request into `main`; use **Squash and merge** and delete the branch
   after merge. Direct pushes are rejected, commits must be GPG-signed
-  (`git config commit.gpgsign true`), and the required checks (`test (ubuntu-latest)`,
-  `test (windows-latest)`, `workflows`) must pass on an up-to-date branch. The `main`
+  (`git config commit.gpgsign true`), and the required checks (`test`, `workflows`) must pass on
+  an up-to-date branch. The `main`
   ruleset also requires signed commits, linear history and resolved review threads.
 - Dependabot updates (including majors and GitHub Actions) target `main` and are auto-merged
   once the required checks pass. The config lives in `.github/dependabot.yml`, auto-merge in
