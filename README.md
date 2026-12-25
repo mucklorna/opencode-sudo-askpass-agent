@@ -45,7 +45,8 @@ Giving an AI agent root access is risky if you do it naively. This plugin makes 
 - **One password, one place.** The secret lives in `OPENCODE_SUDO_ASKPASS_PASSWORD`, loaded from
   `~/.config/opencode/.env` by
   [`@mucklorna/opencode-env-loader`](https://github.com/mucklorna/opencode-env-loader) (or exported
-  manually).
+  manually). The companion fallback helper and pass file are used only when this variable is
+  unset.
 - **One try, not three.** The askpass helper answers exactly one password prompt per `sudo` call
   (atomic one-shot marker). A wrong password costs a single `pam_faillock` entry instead of three.
 - **Guard before attempt.** `sudo-faillock-guard --min 3` runs before every authentication attempt;
@@ -75,17 +76,23 @@ Giving an AI agent root access is risky if you do it naively. This plugin makes 
 
 **On the machine where OpenCode runs** (Linux):
 
-- **OpenCode ≥ 2.6**.
-- **`sudo-askpass-agent`** companion installed for your user:
-  - `~/.local/bin/sudo-faillock-guard` — required for every authentication call (fail-closed);
-  - `~/.local/bin/sudo-askpass-agent` — fallback askpass helper;
-  - `~/.config/sudo/pass` — fallback pass file (mode `600` or `400`, non-empty).
-- If you cannot install the guard, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (see
+- **OpenCode ≥ 2.6** and a root-owned real `sudo` in `/usr/bin/sudo`, `/bin/sudo` or
+  `/usr/local/bin/sudo` (otherwise the shim is not installed).
+- **A sudo password source** — choose one:
+  - **Primary (recommended):** set `OPENCODE_SUDO_ASKPASS_PASSWORD` in the shell env snapshot.
+    Load it from `~/.config/opencode/.env` with
+    [`@mucklorna/opencode-env-loader`](https://github.com/mucklorna/opencode-env-loader), or
+    export it manually before starting OpenCode. This path needs **no** fallback helper or pass
+    file.
+  - **Fallback (only when the variable is unset):** install the `sudo-askpass-agent` companion
+    for your user, providing `~/.local/bin/sudo-askpass-agent` (executable helper) and
+    `~/.config/sudo/pass` (non-empty pass file, mode `600` or `400`). If the variable is set but
+    empty, the call is rejected — unset it to use the fallback.
+- **`~/.local/bin/sudo-faillock-guard`** from the same companion — **required for every
+  authentication call** (fail-closed), regardless of the secret source. If you cannot install
+  it, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (see
   [Running without the guard](#running-without-the-guard)); the default stays fail-closed.
 - In `sudoers`: `Defaults env_reset`; do **not** add the password key to `env_keep`.
-- **[`@mucklorna/opencode-env-loader`](https://github.com/mucklorna/opencode-env-loader)**
-  (strongly recommended) to load `OPENCODE_SUDO_ASKPASS_PASSWORD` from `~/.config/opencode/.env`
-  into the shell env snapshot, or export it manually before starting OpenCode.
 
 **For development only** (not needed to use the plugin):
 
@@ -111,7 +118,14 @@ or per project in `opencode.json(c)`:
 }
 ```
 
-### 2. Put the password into the env file
+### 2. Install the companion guard
+
+Authentication calls are fail-closed without `~/.local/bin/sudo-faillock-guard` from the
+`sudo-askpass-agent` companion (see [Requirements](#requirements)). The companion's fallback
+helper and pass file are optional when you use the env password below. If you cannot install the
+guard, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` instead.
+
+### 3. Put the password into the env file
 
 ```sh
 install -m 600 /dev/null ~/.config/opencode/.env
@@ -120,7 +134,8 @@ install -m 600 /dev/null ~/.config/opencode/.env
 ```
 
 Use `@mucklorna/opencode-env-loader` so the value reaches the shell env snapshot; without it you
-can export the variable manually before starting OpenCode.
+can export the variable manually before starting OpenCode. The companion fallback helper and
+`~/.config/sudo/pass` file are needed only when this variable is unset.
 
 ## Verify it works
 
@@ -142,7 +157,8 @@ guard: ok
 headroom: 7
 ```
 
-If the shim is not active, the report includes a `reason:` line explaining why.
+If the shim is not active, the report includes a `reason:` line explaining why. With
+`secret: env`, `fallback helper: missing` and `pass file: missing` are expected and harmless.
 
 ## `/sudo-status`
 
@@ -160,8 +176,8 @@ If the shim is not active, the report includes a `reason:` line explaining why.
   - `shim: active | inactive` — `inactive` comes with a `reason:` (for example `real sudo not found`);
   - `breaker: closed | open`;
   - `secret: env | empty | fallback`;
-  - `fallback helper: ok | missing`;
-  - `pass file: ok | missing`;
+  - `fallback helper: ok | missing` — matters only when `secret: fallback`;
+  - `pass file: ok | missing` — matters only when `secret: fallback`;
   - `guard: ok | missing or bad`;
   - `headroom: <number> | unknown` — how many attempts remain before `pam_faillock` would lock
     the account; `unknown` means the guard could not read the counter (fail-open).
