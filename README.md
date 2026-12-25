@@ -80,8 +80,8 @@ Giving an AI agent root access is risky if you do it naively. This plugin makes 
   - `~/.local/bin/sudo-faillock-guard` — required for every authentication call (fail-closed);
   - `~/.local/bin/sudo-askpass-agent` — fallback askpass helper;
   - `~/.config/sudo/pass` — fallback pass file (mode `600` or `400`, non-empty).
-  - If you cannot install the guard, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (see
-    [Running without the guard](#running-without-the-guard)); the default stays fail-closed.
+- If you cannot install the guard, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (see
+  [Running without the guard](#running-without-the-guard)); the default stays fail-closed.
 - In `sudoers`: `Defaults env_reset`; do **not** add the password key to `env_keep`.
 - **[`@mucklorna/opencode-env-loader`](https://github.com/mucklorna/opencode-env-loader)**
   (strongly recommended) to load `OPENCODE_SUDO_ASKPASS_PASSWORD` from `~/.config/opencode/.env`
@@ -153,7 +153,9 @@ If the shim is not active, the report includes a `reason:` line explaining why.
 
 - Read-only by default: it does not run `sudo` or the askpass helper.
 - Never prints the password, its length or its hash — only categories (`env` / `empty` / `fallback`).
-- `warnings:` lists project `.env` notes and loose `~/.config/opencode/.env` permissions.
+- `warnings:` lists project `.env` notes, loose `~/.config/opencode/.env` permissions, and the
+  no-guard override note when `sudo-faillock-guard` is missing and
+  `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` is active.
 - Possible values:
   - `shim: active | inactive` — `inactive` comes with a `reason:` (for example `real sudo not found`);
   - `breaker: closed | open`;
@@ -182,7 +184,8 @@ shell tool: `sudo ...`
                           env set & empty     → error, no fallback
                           env not set         → fallback helper + pass file must be ready
   4. helper check         askpass helper must be executable
-  5. guard                sudo-faillock-guard --min 3 (fail-closed if absent)
+  5. guard                sudo-faillock-guard --min 3 (fail-closed if absent;
+                          ALLOW_NO_GUARD=1 skips an absent guard with a warning)
   6. run sudo             SUDO_ASKPASS=<runtime>/askpass-helper
                           OPENCODE_SUDO_ASKPASS_ONCE=once.<pid>.<time>
                           "$SUDO" -A "$@"
@@ -258,23 +261,8 @@ Pass-through commands (`-n`, `--help`, `--version`) keep working. Reset with
   headroom drop writes the breaker with a non-fatal redirect so the real sudo exit code survives
   even if the runtime directory vanished (dash-safe).
 - **Missing guard is fail-closed.** Without an executable `sudo-faillock-guard`, auth calls are
-  refused, unless `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` is set (see below).
-
-### Running without the guard
-
-If the companion guard is not installed, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (for example
-in `~/.config/opencode/.env` via `opencode-env-loader`, or exported manually). Only the exact value
-`1` enables the override; any other value keeps the fail-closed behavior.
-
-- The override applies **only when the guard is missing or not executable**. If
-  `sudo-faillock-guard` is present and executable, it is always run (`--min 3` and both
-  `--headroom` reads), even with the flag set.
-- In the degraded mode the shim prints a warning to stderr on each auth call, and `/sudo-status`
-  adds a warning to the report (`guard: missing or bad`).
-- `headroom` is reported as `unknown`, so the circuit breaker cannot trip; the one-shot marker
-  still limits each `sudo` call to a single password attempt.
-- An open circuit breaker still refuses auth calls, and passthrough options (`-n`, `-h`, `-V`)
-  are unaffected.
+  refused, unless `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` is set (see
+  [Running without the guard](#running-without-the-guard)).
 - **Empty variable is an error, not a fallback.** Unset the variable to use the fallback helper.
 - **Bypasses.** `sudoedit` and direct calls to `/usr/bin/sudo` go around the shim.
 - **Same-user threat model.** Another process running as the same user can read the shell env
@@ -283,6 +271,26 @@ in `~/.config/opencode/.env` via `opencode-env-loader`, or exported manually). O
   breaker cannot trip; `--min 3` and the one-shot marker still apply. `sudo-rs` is not verified
   live — one-shot marker delivery relies on classic sudo inheriting `OPENCODE_SUDO_ASKPASS_ONCE`
   into its prompt helper before `env_reset`.
+
+### Running without the guard
+
+If the companion guard is not installed, set `OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (for example
+in `~/.config/opencode/.env` via `opencode-env-loader`, or exported manually). Only the exact value
+`1` enables the override; any other value keeps the fail-closed behavior. The flag is read from
+the per-call shell environment, so any shell command can set it when the guard is missing — it is
+a user convenience, not a control that restrains the agent.
+
+- The override applies **only when the guard is missing or not executable**. If
+  `sudo-faillock-guard` is present and executable, it is always run (`--min 3` and both
+  `--headroom` reads), even with the flag set.
+- In the degraded mode the shim prints a warning to stderr on each auth call, and `/sudo-status`
+  adds a warning such as `sudo-faillock-guard is missing or not trusted; running without
+  pam_faillock protection because OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD=1` (and shows
+  `guard: missing or bad`).
+- `headroom` is reported as `unknown`, so the circuit breaker cannot trip; the one-shot marker
+  still limits each `sudo` call to a single password attempt.
+- An open circuit breaker still refuses auth calls, and passthrough options (`-n`, `-h`, `-V`)
+  are unaffected.
 
 ## Password rotation
 

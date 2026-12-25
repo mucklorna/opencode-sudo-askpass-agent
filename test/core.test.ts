@@ -258,7 +258,8 @@ describe("renderShim", () => {
 
   test("reads the no-guard flag at call time and guards the headroom reads", () => {
     expect(shim.includes("OPENCODE_SUDO_ASKPASS_ALLOW_NO_GUARD")).toBe(true);
-    expect(shim.includes('[ ! -x "$GUARD" ]')).toBe(true);
+    expect(shim.includes('if [ "$guard_active" -eq 1 ]; then')).toBe(true);
+    expect(shim.includes("without pam_faillock protection")).toBe(true);
   });
 });
 

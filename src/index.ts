@@ -44,7 +44,7 @@ const PROJECT_ENV_WARNING =
 const GLOBAL_ENV_WARNING =
   "~/.config/opencode/.env is accessible by group/other; run chmod 600";
 const NO_GUARD_OVERRIDE_WARNING =
-  `sudo-faillock-guard is missing; running without pam_faillock protection because ${ALLOW_NO_GUARD_KEY}=1`;
+  `sudo-faillock-guard is missing or not trusted; running without pam_faillock protection because ${ALLOW_NO_GUARD_KEY}=1`;
 
 /** Home directory for baked-in askpass paths (HOME wins over passwd). */
 function homeDir(): string {
