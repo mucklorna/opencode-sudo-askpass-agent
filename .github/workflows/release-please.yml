@@ -44,46 +44,61 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_PR: ${{ steps.release.outputs.pr }}
         run: |
           set -euo pipefail
-          mapfile -t prs < <(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label 'autorelease: pending' --json number --jq '.[].number')
-          if [ "${#prs[@]}" -eq 0 ]; then
-            echo "merged=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          pr=""
+          branch=""
+          if [ -n "${RELEASE_PR:-}" ] && [ "$RELEASE_PR" != "undefined" ]; then
+            if [[ "$RELEASE_PR" =~ \"number\":([0-9]+) ]]; then
+              pr="${BASH_REMATCH[1]}"
+            fi
+            if [[ "$RELEASE_PR" =~ \"headBranchName\":\"([^\"]+)\" ]]; then
+              branch="${BASH_REMATCH[1]}"
+            fi
+          fi
+          if [ -z "$pr" ]; then
+            # A release PR may already be open from an earlier run; query the REST API
+            # directly because the search-backed `gh pr list --label` index can lag.
+            mapfile -t prs < <(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | select([.labels[].name] | index("autorelease: pending")) | .number')
+            if [ "${#prs[@]}" -eq 0 ]; then
+              echo "merged=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            pr="${prs[0]}"
           fi
 
-          merged=false
-          for pr in "${prs[@]}"; do
+          if [ -z "$branch" ]; then
             branch=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json headRefName --jq '.headRefName')
-            echo "Dispatching CI for release PR #$pr ($branch)"
-            gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          fi
 
-            ready=0
-            deadline=$((SECONDS + 720))
-            while [ "$SECONDS" -lt "$deadline" ]; do
-              buckets=$(gh pr checks "$pr" --repo "$GITHUB_REPOSITORY" --required --json bucket --jq '.[].bucket' 2>/dev/null || true)
-              if [ -n "$buckets" ]; then
-                if printf '%s\n' "$buckets" | grep -qxE 'fail|cancel'; then
-                  echo "Required checks failed for release PR #$pr" >&2
-                  exit 1
-                fi
-                if ! printf '%s\n' "$buckets" | grep -qv '^pass$'; then
-                  ready=1
-                  break
-                fi
+          echo "Dispatching CI for release PR #$pr ($branch)"
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+
+          ready=0
+          deadline=$((SECONDS + 720))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            buckets=$(gh pr checks "$pr" --repo "$GITHUB_REPOSITORY" --required --json bucket --jq '.[].bucket' 2>/dev/null || true)
+            if [ -n "$buckets" ]; then
+              if printf '%s\n' "$buckets" | grep -qxE 'fail|cancel'; then
+                echo "Required checks failed for release PR #$pr" >&2
+                exit 1
               fi
-              sleep 10
-            done
-            if [ "$ready" -ne 1 ]; then
-              echo "Timed out waiting for required checks on release PR #$pr" >&2
-              exit 1
+              if ! printf '%s\n' "$buckets" | grep -qv '^pass$'; then
+                ready=1
+                break
+              fi
             fi
-
-            echo "Merging release PR #$pr"
-            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
-            merged=true
+            sleep 10
           done
-          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+          if [ "$ready" -ne 1 ]; then
+            echo "Timed out waiting for required checks on release PR #$pr" >&2
+            exit 1
+          fi
+
+          echo "Merging release PR #$pr"
+          gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+          echo "merged=true" >> "$GITHUB_OUTPUT"
 
       - id: release-finalize
         if: steps.process-release-pr.outputs.merged == 'true'

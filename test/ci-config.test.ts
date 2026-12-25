@@ -82,6 +82,7 @@ describe("GitHub flow workflow wiring", () => {
     expect(releasePlease).toMatch(/^  push:\s*\n\s+branches: \[main\]/m);
     expect(releasePlease).toMatch(/^  workflow_dispatch:\s*$/m);
     expect(releasePlease).toContain("autorelease: pending");
+    expect(releasePlease).toContain("steps.release.outputs.pr");
     expect(releasePlease).toContain("gh workflow run ci.yml --repo \"$GITHUB_REPOSITORY\" --ref \"$branch\"");
     expect(releasePlease).toContain("gh pr checks \"$pr\" --repo \"$GITHUB_REPOSITORY\" --required");
     expect(releasePlease).toContain("gh pr merge \"$pr\" --repo \"$GITHUB_REPOSITORY\" --squash --delete-branch");
