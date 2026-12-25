@@ -66,3 +66,46 @@ jobs:
     runs-on: ubuntu-slim
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
+  release-pr-automation:
+    # Runs inside the pull_request CI run so the required checks are attached
+    # to the PR; workflow_run is not emitted for runs created by GITHUB_TOKEN.
+    if: >-
+      github.event_name == 'pull_request' &&
+      startsWith(github.head_ref, 'release-please--')
+    needs: [test, workflows]
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Merge tested release PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          pr="$PR_NUMBER"
+          is_release=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.labels[].name] | contains(["autorelease: pending"])')
+          if [ "$is_release" != "true" ]; then
+            echo "PR #$pr is not a pending release PR"
+            exit 0
+          fi
+
+          if gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --delete-branch; then
+            echo "Merged release PR #$pr"
+            gh workflow run release-please.yml --repo "$GITHUB_REPOSITORY" --ref main
+            exit 0
+          fi
+
+          state=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json mergeStateStatus --jq '.mergeStateStatus')
+          if [ "$state" != "BEHIND" ]; then
+            echo "Release PR #$pr cannot be merged (mergeStateStatus=$state)" >&2
+            exit 1
+          fi
+          echo "Release PR #$pr is behind main; re-dispatching release-please to refresh it"
+          gh workflow run release-please.yml --repo "$GITHUB_REPOSITORY" --ref main
