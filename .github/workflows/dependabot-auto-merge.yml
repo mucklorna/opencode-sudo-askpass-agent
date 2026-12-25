@@ -1,16 +1,17 @@
 name: Dependabot auto-merge
 
-# Arms GitHub auto-merge for every Dependabot update; required checks and
-# signed commits still gate the merge. pull_request_target is required because
-# pull_request workflows triggered by Dependabot get a read-only GITHUB_TOKEN.
+# Arms GitHub auto-merge for every Dependabot update after CI passes.
+# workflow_run is used instead of pull_request_target: pull_request_target is
+# blocked by default in public repositories, pull_request tokens for Dependabot
+# are read-only, and this workflow never checks out or runs PR code.
 
 on:
-  # Safe here: no checkout and no PR-controlled expressions; the token only arms auto-merge.
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
-    types: [opened, reopened, synchronize]
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.pull_requests[0].number }}
   cancel-in-progress: true
 
 permissions: {}
@@ -18,7 +19,9 @@ permissions: {}
 jobs:
   auto-merge:
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
       github.repository == 'mucklorna/opencode-sudo-askpass-agent'
     runs-on: ubuntu-slim
     timeout-minutes: 5
@@ -28,9 +31,14 @@ jobs:
     steps:
       - name: Enable auto-merge
         run: |
-          if [ -z "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest // empty')" ]; then
-            gh pr merge --auto --squash "$PR_URL"
+          pr="$PR_NUMBER"
+          author=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '.user.login')
+          if [ "$author" != "dependabot[bot]" ]; then
+            exit 0
+          fi
+          if [ -z "$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest // empty')" ]; then
+            gh pr merge --auto --squash "$pr" --repo "$GITHUB_REPOSITORY"
           fi
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}

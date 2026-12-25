@@ -56,10 +56,14 @@ describe("GitHub flow workflow wiring", () => {
     expect(publish).toContain("no-cache: true");
   });
 
-  test("auto-merge runs for every Dependabot pull request in this repository", () => {
-    expect(autoMerge).toMatch(/^  pull_request_target:/m);
+  test("auto-merge runs after CI for Dependabot pull requests in this repository", () => {
+    expect(autoMerge).toMatch(/^  workflow_run:/m);
     expect(autoMerge).not.toMatch(/^  pull_request:/m);
-    expect(autoMerge).toContain("github.event.pull_request.user.login == 'dependabot[bot]'");
+    expect(autoMerge).not.toMatch(/^  pull_request_target:/m);
+    expect(autoMerge).toContain("workflows: [CI]");
+    expect(autoMerge).toContain("github.event.workflow_run.event == 'pull_request'");
+    expect(autoMerge).toContain("github.event.workflow_run.conclusion == 'success'");
+    expect(autoMerge).toContain("startsWith(github.event.workflow_run.head_branch, 'dependabot/')");
     expect(autoMerge).toContain("github.repository == 'mucklorna/opencode-sudo-askpass-agent'");
   });
 

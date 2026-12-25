@@ -56,5 +56,5 @@ bumps by hand — open a regular PR and let release-please assemble the release.
   for a release PR it created, so `release-please.yml` dispatches `ci.yml` on the release PR
   branch via `workflow_dispatch`, waits for the required checks, merges the release PR, runs
   release-please again to create the tag/release, and dispatches `publish.yml` on that tag.
-- Dependabot PRs are armed for auto-merge by `dependabot-auto-merge.yml`; required checks still
-  gate the merge.
+- Dependabot PRs are armed for auto-merge by `dependabot-auto-merge.yml` after CI passes
+  (`workflow_run`, no PR code checkout); required checks still gate the merge.
