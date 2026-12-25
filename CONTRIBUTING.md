@@ -47,3 +47,24 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 Conventional Commit messages; a `v*` tag triggers the publish workflow (npm trusted publishing
 via OIDC, cosign-signed artifacts and GitHub build-provenance attestation). Do not push version
 bumps by hand — open a regular PR and let release-please assemble the release.
+
+- PR titles are validated as Conventional Commits by the required `workflows` CI job; since
+  `main` uses squash-merge, the PR title becomes the commit message release-please sees.
+- `feat` bumps minor, `fix` and `docs` bump patch; `chore`, `ci`, `refactor`, `test`, `build`,
+  `style` are hidden from releases.
+- Release PRs labeled `autorelease: pending` are armed for auto-merge by the release-please
+  workflow once required checks pass. Merging the release PR creates the tag/release and
+  dispatches `publish.yml`.
+- The GitHub App token is required so release PRs trigger CI and auto-merge can merge them;
+  `GITHUB_TOKEN` remains a fallback with a warning when the App is not configured.
+
+### Release automation setup (one-time)
+
+Create a GitHub App owned by the repository owner, install it on this repository, and add its
+credentials as Actions secrets:
+
+1. App permissions: **Contents: Read and write**, **Pull requests: Read and write**,
+   **Issues: Read and write**, **Actions: Read and write**. No webhook is needed.
+2. Install the App on `mucklorna/opencode-sudo-askpass-agent`.
+3. Add repository secrets `RELEASE_PLEASE_APP_ID` (App ID) and
+   `RELEASE_PLEASE_APP_PRIVATE_KEY` (generated App private key, `.pem` contents).
